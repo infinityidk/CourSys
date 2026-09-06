@@ -7,6 +7,7 @@ use reqwest::Url;
 use reqwest::cookie::{CookieStore, Jar};
 use std::sync::Arc;
 use std::sync::LazyLock;
+use uuid::Uuid;
 static EXECUTION_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"name="execution"[^>]*value="([^"]+)""#).unwrap());
 
@@ -90,6 +91,7 @@ pub async fn perform_cas_login(
 
     let session = UserSession {
         tis_cookie: cookie_value,
+        syllabus_token: Uuid::new_v4().to_string(),
         last_active: chrono::Utc::now().timestamp(),
     };
 

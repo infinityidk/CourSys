@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-#[derive(Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../../frontend/src/bindings/LoginRequest.ts")]
+#[derive(Serialize, Deserialize)]
 pub struct LoginRequest {
     pub username: String,
     pub password: String,
@@ -20,6 +19,5 @@ impl std::fmt::Debug for LoginRequest {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../frontend/src/bindings/LoginResponse.ts")]
 pub struct LoginResponse {
-    pub token: String,
     pub expires_in: u64,
 }

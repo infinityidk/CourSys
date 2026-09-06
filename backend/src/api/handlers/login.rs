@@ -28,11 +28,5 @@ pub async fn login_handler(
     let mut headers = HeaderMap::new();
     headers.insert(SET_COOKIE, cookie_str.parse()?);
 
-    Ok((
-        headers,
-        Json(LoginResponse {
-            token: my_token,
-            expires_in: 28800,
-        }),
-    ))
+    Ok((headers, Json(LoginResponse { expires_in: 28800 })))
 }
