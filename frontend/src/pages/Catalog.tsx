@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, useMemo, memo, useLayoutEffect } from 'rea
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
-import { useStore, type CartOption } from '../store'
-import { formatSlot, formatEra, getPreviousSemesters, formatSemester, ERA_COLORS, NATURE_COLORS } from '../utils/format'
-import { createMask, hasConflict } from '../utils/bitwise'
+import { useStore, type CartGroup, type CartOption } from '../store'
+import { formatSlot, formatEra, getPreviousSemesters, ERA_COLORS, NATURE_COLORS } from '../utils/format'
+import { createMask } from '../utils/bitwise'
 import SolverWorker from '../utils/worker?worker'
 import PlannerSidebar from './Planner/PlannerSidebar'
 import type { Course } from '../bindings/Course'
@@ -13,6 +13,19 @@ import type { Group } from '../bindings/Group'
 import { pinyin } from 'pinyin-pro'
 import type { UserInfoResponse } from '../bindings/UserInfoResponse'
 import type { Dependency } from '../bindings/Dependency'
+import { isOptionImpossible, type SolverSolution } from '../utils/solver'
+import { getPassedCourseCodes, gradesQueryOptions } from '../gradesQuery'
+import SemesterSelector from '../SemesterSelector'
+
+type SelectParams = { id: string; coin: string }
+type SelectMutation = { mutate: (params: SelectParams) => void; isPending: boolean }
+type UpdateMutation = { mutate: (id: string) => void; isPending: boolean }
+type SolverResultMessage = {
+  type: 'RESULT'
+  solutions: SolverSolution[]
+  validOptionIds: Set<string>
+  limitReached: boolean
+}
 
 const PERIOD_MAP: Record<string, number[]> = {
   "1-2": [1, 2], "3-4": [3, 4], "5-6": [5, 6], "7-8": [7, 8], "9-10": [9, 10], "11": [11]
@@ -108,7 +121,7 @@ function AddDropdown({ btnRef, onClose, courseCode, courseName, opts }: {
     }
     setPos({ top, left })
     setReady(true)
-  }, [])
+  }, [btnRef])
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -117,7 +130,7 @@ function AddDropdown({ btnRef, onClose, courseCode, courseName, opts }: {
     }
     window.addEventListener('mousedown', handler)
     return () => window.removeEventListener('mousedown', handler)
-  }, [])
+  }, [btnRef, onClose])
 
   return createPortal(
     <div ref={menuRef} className="fixed z-[9999] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-2 min-w-[160px] animate-fade-in-up" style={{ top: pos.top, left: pos.left, visibility: ready ? 'visible' : 'hidden', opacity: ready ? 1 : 0, transition: 'opacity 0.15s' }}>
@@ -142,17 +155,17 @@ function AddDropdown({ btnRef, onClose, courseCode, courseName, opts }: {
 }
 
 // Group add-to-cart button
-function AddToGroupButton({ courseCode, courseName, cls, g }: { courseCode: string, courseName: string, cls: Class, g: Group }) {
+function AddToGroupButton({ course, cls, g }: { course: Course, cls: Class, g: Group }) {
   const { cart, toggleCartOption } = useStore()
   const [showMenu, setShowMenu] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
-  const opt = makeCartOption(cls, g, { code: courseCode, name: courseName } as Course)
+  const opt = makeCartOption(cls, g, course)
   const inCart = Object.values(cart).some(cg => cg.options.some(o => o.id === g.id))
 
   if (inCart) {
     return (
       <button
-        onClick={() => toggleCartOption(courseCode, courseName, opt)}
+        onClick={() => toggleCartOption(course.code, course.name, opt)}
         className="px-2 py-1 bg-blue-500 text-white text-[9px] font-bold rounded-lg hover:bg-blue-600 transition-colors shrink-0"
       >
         已添加 ✓
@@ -163,7 +176,7 @@ function AddToGroupButton({ courseCode, courseName, cls, g }: { courseCode: stri
   return (
     <>
       <button ref={btnRef} onClick={() => setShowMenu(!showMenu)} className="px-2 py-1 bg-zinc-800 text-zinc-300 text-[9px] font-bold rounded-lg hover:bg-zinc-700 transition-colors shrink-0">加入</button>
-      {showMenu && <AddDropdown btnRef={btnRef} onClose={() => setShowMenu(false)} courseCode={courseCode} courseName={courseName} opts={[opt]} />}
+      {showMenu && <AddDropdown btnRef={btnRef} onClose={() => setShowMenu(false)} courseCode={course.code} courseName={course.name} opts={[opt]} />}
     </>
   )
 }
@@ -195,24 +208,31 @@ function AddCourseButton({ c }: { c: Course }) {
 }
 
 // Conflict detection helper for filtering
-function isGroupDead(cls: Class, g: Group, cart: any, solutions: any[], validIds: Set<string>): boolean {
-  const cartKeys = Object.keys(cart)
-  if (cartKeys.length === 0) return false
-  const inCart = Object.values(cart).some((cg: any) => cg.options.some((o: any) => o.id === g.id))
-  if (inCart) return solutions.length > 0 && !validIds.has(g.id)
-  if (solutions.length === 0 && cartKeys.length > 0) return true
-  if (solutions.length > 0) {
-    const gMask = createMask([...(cls.slots || []), ...(g.slots || [])])
-    return solutions.every((sol: any) => hasConflict(sol.mask, gMask))
-  }
-  return false
+function isGroupDead(
+  cls: Class,
+  g: Group,
+  cart: Record<string, CartGroup>,
+  solutions: SolverSolution[],
+  validIds: Set<string>,
+  blockedMask: bigint,
+  solutionLimitReached: boolean,
+): boolean {
+  const inCart = Object.values(cart).some(cg => cg.options.some(o => o.id === g.id))
+  const groupMask = createMask([...(cls.slots || []), ...(g.slots || [])])
+  return isOptionImpossible(
+    g.id,
+    groupMask,
+    blockedMask,
+    inCart,
+    solutions,
+    validIds,
+    solutionLimitReached,
+  )
 }
 
-const CourseCard = memo(({ c, cart, validIds, solutions, selectMut, updateMut, passedCodes }: {
-  c: Course, cart: any, validIds: Set<string>, solutions: any[], selectMut: any, updateMut: any, passedCodes: Set<string>
+const CourseCard = memo(({ c, cart, validIds, solutions, blockedMask, solutionLimitReached, selectMut, updateMut, passedCodes }: {
+  c: Course, cart: Record<string, CartGroup>, validIds: Set<string>, solutions: SolverSolution[], blockedMask: bigint, solutionLimitReached: boolean, selectMut: SelectMutation, updateMut: UpdateMutation, passedCodes: Set<string>
 }) => {
-  const { semester: globalSem, plannerSemester } = useStore()
-  const activeSem = plannerSemester || globalSem
   const prereqMet = c.dependencies?.length ? hasPrereqsMet(c.dependencies, passedCodes) : undefined
 
   return (
@@ -246,7 +266,7 @@ const CourseCard = memo(({ c, cart, validIds, solutions, selectMut, updateMut, p
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="w-3 h-3"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
               <span className="group-hover/link:underline">NCES</span>
             </a>
-            <a href={`/api/syllabus/${c.code}?semester=${activeSem}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-zinc-500 hover:text-blue-400 transition-colors group/link">
+            <a href={`/api/syllabus/${encodeURIComponent(c.id)}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-zinc-500 hover:text-blue-400 transition-colors group/link">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="w-3 h-3"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
               <span className="group-hover/link:underline">大纲</span>
             </a>
@@ -259,7 +279,7 @@ const CourseCard = memo(({ c, cart, validIds, solutions, selectMut, updateMut, p
             <div className={`text-[10px] font-black uppercase tracking-wider flex items-center gap-1 ${prereqMet ? 'text-emerald-500' : 'text-red-400'}`}>
               <div className={`w-1.5 h-1.5 rounded-full ${prereqMet ? 'bg-emerald-500' : 'bg-red-500'}`} />
               先修要求
-              <button onClick={() => updateMut.mutate(c.code)} disabled={updateMut.isPending} className="ml-auto text-zinc-500 hover:text-blue-400 text-[10px] font-bold disabled:opacity-30">↻ 刷新</button>
+              <button onClick={() => updateMut.mutate(c.id)} disabled={updateMut.isPending} className="ml-auto text-zinc-500 hover:text-blue-400 text-[10px] font-bold disabled:opacity-30">↻ 刷新</button>
             </div>
             <div className="flex flex-col gap-1 pl-1">
               {c.dependencies.map((group, idx) => (
@@ -308,8 +328,8 @@ const CourseCard = memo(({ c, cart, validIds, solutions, selectMut, updateMut, p
               {/* Groups */}
               <div className="flex flex-col gap-2">
                 {cls.groups.map((g) => {
-                  const inCart = Object.values(cart).some((cg: any) => cg.options.some((o: any) => o.id === g.id))
-                  const isDead = isGroupDead(cls, g, cart, solutions, validIds)
+                  const inCart = Object.values(cart).some(cg => cg.options.some(o => o.id === g.id))
+                  const isDead = isGroupDead(cls, g, cart, solutions, validIds, blockedMask, solutionLimitReached)
                   const isSingleGroup = g.seq === '0'
 
                   const baseClass = inCart ? 'bg-blue-900/20 border-blue-500/50 hover:bg-blue-900/30'
@@ -330,13 +350,13 @@ const CourseCard = memo(({ c, cart, validIds, solutions, selectMut, updateMut, p
                           {isDead && <span className="text-[9px] font-black text-red-500 px-1">冲突</span>}
                         </div>
                         <div className="flex gap-2 items-center shrink-0">
-                          {!isSingleGroup && <AddToGroupButton courseCode={c.code} courseName={c.name} cls={cls} g={g} />}
+                          {!isSingleGroup && <AddToGroupButton course={c} cls={cls} g={g} />}
                           <button
                             onClick={() => {
                               const coin = prompt('输入学分币 (0 = 不投币)', '0')
                               if (coin !== null) selectMut.mutate({ id: g.id, coin: coin })
                             }}
-                            disabled={selectMut.isPending || isDead}
+                            disabled={selectMut.isPending}
                             className="px-2 py-1 bg-emerald-900/30 text-emerald-400 text-[9px] font-bold rounded-lg border border-emerald-900/50 hover:bg-emerald-800/30 disabled:opacity-30 transition-colors"
                           >
                             选课
@@ -367,7 +387,7 @@ const CourseCard = memo(({ c, cart, validIds, solutions, selectMut, updateMut, p
   )
 })
 
-const VirtualMasonry = memo(({ data, resetKey, cart, validIds, solutions, selectMut, updateMut, passedCodes }: { data: Course[], resetKey: string; cart: any, validIds: Set<string>, solutions: any[], selectMut: any, updateMut: any, passedCodes: Set<string> }) => {
+const VirtualMasonry = memo(({ data, cart, validIds, solutions, blockedMask, solutionLimitReached, selectMut, updateMut, passedCodes }: { data: Course[], cart: Record<string, CartGroup>, validIds: Set<string>, solutions: SolverSolution[], blockedMask: bigint, solutionLimitReached: boolean, selectMut: SelectMutation, updateMut: UpdateMutation, passedCodes: Set<string> }) => {
   const containerRef = useRef<HTMLDivElement>(null)
   const [cols, setCols] = useState(1)
   const [limit, setLimit] = useState(30)
@@ -381,10 +401,8 @@ const VirtualMasonry = memo(({ data, resetKey, cart, validIds, solutions, select
     return () => ro.disconnect()
   }, [])
 
-  useEffect(() => { setLimit(30); containerRef.current?.scrollTo(0, 0) }, [resetKey])
-
   const colsData = useMemo(() => {
-    const arr: any[][] = Array.from({ length: cols }, () => [])
+    const arr: Course[][] = Array.from({ length: cols }, () => [])
     const heights = new Array(cols).fill(0)
     data.slice(0, limit).forEach((c: Course) => {
       let min = 0; for (let i = 1; i < cols; i++) if (heights[i] < heights[min]) min = i
@@ -409,7 +427,7 @@ const VirtualMasonry = memo(({ data, resetKey, cart, validIds, solutions, select
       <div className="flex gap-6 items-start">
         {colsData.map((items, i) => (
           <div key={i} className="flex-1 flex flex-col gap-6 min-w-0">
-            {items.map((c: Course) => <CourseCard key={c.code} c={c} cart={cart} validIds={validIds} solutions={solutions} selectMut={selectMut} updateMut={updateMut} passedCodes={passedCodes} />)}
+            {items.map((c: Course) => <CourseCard key={c.code} c={c} cart={cart} validIds={validIds} solutions={solutions} blockedMask={blockedMask} solutionLimitReached={solutionLimitReached} selectMut={selectMut} updateMut={updateMut} passedCodes={passedCodes} />)}
           </div>
         ))}
       </div>
@@ -422,7 +440,8 @@ const VirtualMasonry = memo(({ data, resetKey, cart, validIds, solutions, select
 
 export default function Catalog({ searchTerm, showFilters }: { searchTerm: string, showFilters: boolean }) {
   const { semester: globalSem, plannerSemester,
-    cart, validIds, solutions, blocked, user, setValidIds, setSolutions, setPlannerSemester, clearPlanner } = useStore()
+    cart, validIds, solutions, solutionLimitReached, blocked, user,
+    setValidIds, setSolutions, setSolutionLimitReached, setPlannerSemester, clearPlanner } = useStore()
   const semesterOptions = useMemo(() => (globalSem ? getPreviousSemesters(globalSem, 4) : []), [globalSem])
   const worker = useRef<Worker | null>(null)
   const qc = useQueryClient()
@@ -452,14 +471,15 @@ export default function Catalog({ searchTerm, showFilters }: { searchTerm: strin
 
   useEffect(() => {
     worker.current = new SolverWorker()
-    worker.current.onmessage = e => {
+    worker.current.onmessage = (e: MessageEvent<SolverResultMessage>) => {
       if (e.data.type === 'RESULT') {
         setValidIds(e.data.validOptionIds)
         setSolutions(e.data.solutions)
+        setSolutionLimitReached(e.data.limitReached)
       }
     }
     return () => worker.current?.terminate()
-  }, [])
+  }, [setSolutionLimitReached, setSolutions, setValidIds])
 
   useEffect(() => {
     if (!worker.current) return
@@ -470,23 +490,30 @@ export default function Catalog({ searchTerm, showFilters }: { searchTerm: strin
     worker.current.postMessage({ type: 'SYNC_GROUPS', groups, blocked })
   }, [cart, blocked])
 
+  const blockedMask = useMemo(() => createMask(blocked), [blocked])
+
   const selectMut = useMutation({
-    mutationFn: (params: { id: string; coin: string }) => api.post('/select', new URLSearchParams({ id: params.id, coin: params.coin })),
+    mutationFn: (params: SelectParams) => api.post('/select', new URLSearchParams({ id: params.id, coin: params.coin, semester: activeSem })),
     onSuccess: () => alert('选课成功！')
   })
 
   const updateMut = useMutation({
-    mutationFn: (code: string) => api.post('/update', { code }),
+    mutationFn: (id: string) => api.post('/update', { id }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['catalog', activeSem] })
   })
 
-  const gradesData = (() => {
-    try { const r = localStorage.getItem('coursys_grades'); return r ? JSON.parse(r) : null }
-    catch { return null }
-  })()
-  const passedCodes = new Set((gradesData as any[])?.filter((g: any) => g.grade !== 'F').map((g: any) => g.code) || [])
+  const { data: gradesData } = useQuery(gradesQueryOptions(user?.level))
+  const passedCodes = useMemo(
+    () => getPassedCourseCodes(gradesData?.grades),
+    [gradesData]
+  )
 
-  const toggle = <T,>(set: Set<T>, val: T) => { const n = new Set(set); n.has(val) ? n.delete(val) : n.add(val); return Array.from(n) }
+  const toggle = <T,>(set: Set<T>, val: T) => {
+    const next = new Set(set)
+    if (next.has(val)) next.delete(val)
+    else next.add(val)
+    return Array.from(next)
+  }
 
   const options = useMemo(() => {
     const d = new Set<string>(), c = new Set<string>(), n = new Set<string>(), e = new Set<string>(), cr = new Set<string>()
@@ -554,51 +581,32 @@ export default function Catalog({ searchTerm, showFilters }: { searchTerm: strin
       // Apply conflict filtering
       const finalClasses = hideConflict
         ? filteredClasses.map(cls => {
-          const nonDeadGroups = cls.groups.filter(g => !isGroupDead(cls, g, cart, solutions, validIds))
+          const nonDeadGroups = cls.groups.filter(g => !isGroupDead(cls, g, cart, solutions, validIds, blockedMask, solutionLimitReached))
           return nonDeadGroups.length > 0 ? { ...cls, groups: nonDeadGroups } : null
         }).filter((cls): cls is Class => cls !== null)
         : filteredClasses
       if (finalClasses.length > 0) res.push({ ...c, classes: finalClasses })
       return res
     }, [])
-  }, [data, searchTerm, hideForbidden, hideConflict, selDepts, selCats, selNatures, selEras, selCredits, selDays, selPeriods, cart, solutions, validIds, user, hideCompleted, hidePrereqNotMet])
+  }, [data, searchTerm, hideForbidden, hideConflict, selDepts, selCats, selNatures, selEras, selCredits, selDays, selPeriods, cart, solutions, validIds, blockedMask, solutionLimitReached, user, hideCompleted, hidePrereqNotMet, passedCodes])
 
   const semesterPortal = createPortal(
-    <div className="relative">
-      <select
-        value={activeSem}
-        onChange={(e) => {
-          const newSem = e.target.value;
-          if (newSem !== activeSem) {
-            if (Object.keys(cart).length > 0) {
-              const confirmClear = window.confirm("切换学期将清空当前排课器中的所有课程组，是否继续？");
-              if (!confirmClear) {
-                return;
-              }
-              clearPlanner();
-            }
-            setPlannerSemester(newSem);
-          }
-        }}
-        disabled={semesterOptions.length === 0}
-        className="appearance-none bg-zinc-900 border border-zinc-800 rounded-2xl pl-6 pr-10 py-3 text-xs font-black text-white hover:text-zinc-300 outline-none focus:border-blue-500 disabled:opacity-50 transition-all cursor-pointer"
-      >
-        {semesterOptions.length === 0 ? (
-          <option value="" className="bg-zinc-950">加载中...</option>
-        ) : (
-          semesterOptions.map(opt => (
-            <option key={opt} value={opt} className="bg-zinc-950">{formatSemester(opt)}</option>
-          ))
-        )}
-      </select>
-      <div className="pointer-events-none absolute inset-y-0 right-4 flex items-center">
-        <svg className="w-4 h-4 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-        </svg>
-      </div>
-    </div>,
+    <SemesterSelector
+      id="catalog-semester"
+      value={activeSem}
+      suggestions={semesterOptions}
+      onSelect={newSemester => {
+        if (Object.keys(cart).length > 0) {
+          const confirmClear = window.confirm("切换学期将清空当前排课器中的所有课程组，是否继续？")
+          if (!confirmClear) return false
+          clearPlanner()
+        }
+        setPlannerSemester(newSemester)
+        return true
+      }}
+    />,
     document.getElementById('semester-selector')!
-  );
+  )
 
   return (
     <>{semesterPortal}
@@ -681,7 +689,7 @@ export default function Catalog({ searchTerm, showFilters }: { searchTerm: strin
 
         <div className="flex-1 min-h-0 overflow-hidden flex gap-6">
           <div className="flex-1 min-w-0 h-full">
-            <VirtualMasonry data={filteredData} resetKey={activeSem} cart={cart} validIds={validIds} solutions={solutions} selectMut={selectMut} updateMut={updateMut} passedCodes={passedCodes} />
+            <VirtualMasonry key={activeSem} data={filteredData} cart={cart} validIds={validIds} solutions={solutions} blockedMask={blockedMask} solutionLimitReached={solutionLimitReached} selectMut={selectMut} updateMut={updateMut} passedCodes={passedCodes} />
           </div>
           <div className="w-80 h-full shrink-0">
             <PlannerSidebar />
