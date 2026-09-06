@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
+    "test": "node --test test/semester.test.ts test/solver.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {
