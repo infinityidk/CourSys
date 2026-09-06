@@ -6,6 +6,7 @@ import { NATURE_COLORS } from '../utils/format'
 import { compareSemesters, formatSemester, formatWeeks, generateSemesterRange } from '../utils/format'
 import type { ScheduleResponse } from '../bindings/ScheduleResponse'
 import { createPortal } from 'react-dom'
+import SemesterSelector from '../SemesterSelector'
 
 const DAYS = ['一', '二', '三', '四', '五', '六', '日']
 
@@ -34,34 +35,23 @@ export default function Timetable() {
     return generateSemesterRange(start, globalSem).reverse()
   }, [user, gradeError, globalSem])
 
-  if (gradeError) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="bg-red-950/30 border border-red-500/30 rounded-2xl p-8 text-center">
-          <p className="text-red-400 font-black text-lg">{gradeError}</p>
-          <p className="text-red-300/50 text-xs mt-2 font-mono">无法生成学期列表，请重新登录或联系管理员</p>
-        </div>
-      </div>
-    )
-  }
-
   const { data, isLoading } = useQuery<[string, ScheduleResponse[]]>({
     queryKey: ['schedule', selectedSem],
     queryFn: async () => (await api.get(`/schedule?semester=${selectedSem}`)).data,
-    enabled: !!selectedSem,
+    enabled: !gradeError && !!selectedSem,
   })
 
   const quitMut = useMutation({
-    mutationFn: (id: string) => api.post('/quit', new URLSearchParams({ id, level: user?.level || '1' })),
+    mutationFn: (id: string) => api.post('/quit', new URLSearchParams({ id, level: user?.level || '1', semester: selectedSem })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['schedule', selectedSem] }),
   })
 
   const modifyMut = useMutation({
-    mutationFn: (params: { id: string; coin: number }) => api.post('/mod', new URLSearchParams({ id: params.id, coin: params.coin.toString(), level: user?.level || '1' })),
+    mutationFn: (params: { id: string; coin: number }) => api.post('/mod', new URLSearchParams({ id: params.id, coin: params.coin.toString(), level: user?.level || '1', semester: selectedSem })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['schedule', selectedSem] }),
   })
 
-  const courses = data?.[1] || []
+  const courses = useMemo(() => data?.[1] || [], [data])
   const totalCoin = data?.[0] || '0'
   const usedCoin = useMemo(() => courses.reduce((a, c) => a + Number(c.coin || 0), 0), [courses])
   const remainCoin = Number(totalCoin) - usedCoin
@@ -82,6 +72,17 @@ export default function Timetable() {
     return `${period[0]}-${period[1]}`
   }
 
+  if (gradeError) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <div className="bg-red-950/30 border border-red-500/30 rounded-2xl p-8 text-center">
+          <p className="text-red-400 font-black text-lg">{gradeError}</p>
+          <p className="text-red-300/50 text-xs mt-2 font-mono">无法生成学期列表，请重新登录或联系管理员</p>
+        </div>
+      </div>
+    )
+  }
+
   if (isLoading) return (
     <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 p-6 animate-pulse">
       {[1, 2, 3, 4, 5, 6].map(i => (
@@ -91,24 +92,17 @@ export default function Timetable() {
   )
 
   const semesterPortal = createPortal(
-    <div className="relative">
-      <select
-        value={selectedSem}
-        onChange={(e) => setSelectedSem(e.target.value)}
-        className="appearance-none bg-zinc-900 border border-zinc-800 rounded-2xl pl-6 pr-10 py-3 text-xs font-black text-white hover:text-zinc-300 outline-none focus:border-blue-500 transition-all cursor-pointer"
-      >
-        {semesterOptions.map(opt => (
-          <option key={opt} value={opt} className="bg-zinc-950">{formatSemester(opt)}</option>
-        ))}
-      </select>
-      <div className="pointer-events-none absolute inset-y-0 right-4 flex items-center">
-        <svg className="w-4 h-4 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-        </svg>
-      </div>
-    </div>,
+    <SemesterSelector
+      id="timetable-semester"
+      value={selectedSem}
+      suggestions={semesterOptions}
+      onSelect={semester => {
+        setSelectedSem(semester)
+        return true
+      }}
+    />,
     document.getElementById('semester-selector')!
-  );
+  )
 
   return (
     <>{semesterPortal}

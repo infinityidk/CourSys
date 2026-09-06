@@ -32,8 +32,17 @@ export function formatSemester(code: string) {
 export function formatWeeks(w: number[]) {
     if (!w || !w.length) return ""
     if (w.length >= 4 && w.every((v, i) => !i || v === w[i - 1] + 2)) return w.length === 1 ? w[0] + "周" : w[0] + "-" + w[w.length - 1] + ((w[0] & 1) === 1 ? "单周" : "双周")
-    let s = w[0], e = w[0], r: (string | number)[] = []
-    for (let i = 1; i < w.length; i++) w[i] === e + 1 ? e = w[i] : (r.push(s === e ? s : s + "-" + e), s = e = w[i])
+    let s = w[0], e = w[0]
+    const r: (string | number)[] = []
+    for (let i = 1; i < w.length; i++) {
+        if (w[i] === e + 1) {
+            e = w[i]
+        } else {
+            r.push(s === e ? s : s + "-" + e)
+            s = w[i]
+            e = w[i]
+        }
+    }
     r.push(s === e ? s : s + "-" + e)
     return r.join(",") + "周"
 }
@@ -46,12 +55,24 @@ export function translateKind(kind: string) {
 }
 
 export function parseSemester(code: string) {
-    const match = code.match(/^(\d{4})-(\d{4})(\d)$/)
+    const match = code.match(/^(\d{4})-(\d{4})([1-3])$/)
     if (!match) throw new Error(`Invalid semester: ${code}`)
+    const startYear = parseInt(match[1])
+    const endYear = parseInt(match[2])
+    if (endYear !== startYear + 1) throw new Error(`Invalid semester: ${code}`)
     return {
-        startYear: parseInt(match[1]),
-        endYear: parseInt(match[2]),
+        startYear,
+        endYear,
         term: parseInt(match[3]),
+    }
+}
+
+export function isValidSemester(code: string): boolean {
+    try {
+        parseSemester(code)
+        return true
+    } catch {
+        return false
     }
 }
 
@@ -83,7 +104,7 @@ export function compareSemesters(a: string, b: string): number {
 }
 
 export function getPreviousSemesters(current: string, n: number): string[] {
-    if (!current || !current.match(/^\d{4}-\d{4}\d$/)) return []
+    if (!isValidSemester(current)) return []
     const result = [current]
     let code = current
     for (let i = 1; i < n; i++) {
@@ -99,7 +120,7 @@ export function getPreviousSemesters(current: string, n: number): string[] {
 
 
 export function generateSemesterRange(start: string, end: string): string[] {
-    if (!start || !end || !start.match(/^\d{4}-\d{4}\d$/) || !end.match(/^\d{4}-\d{4}\d$/)) return []
+    if (!isValidSemester(start) || !isValidSemester(end)) return []
     const result: string[] = []
     let code = start
     while (compareSemesters(code, end) <= 0) {
