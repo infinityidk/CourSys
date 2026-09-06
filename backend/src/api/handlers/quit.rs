@@ -3,8 +3,10 @@ use axum::{Form, extract::State, http::StatusCode};
 use serde_json::Value;
 
 use crate::{
-    api::extractor::AuthSession, models::actions::QuitRequest,
-    services::meta_service::get_current_semester, state::AppState, utils::tis::send_request,
+    api::extractor::AuthSession,
+    models::actions::QuitRequest,
+    state::AppState,
+    utils::tis::{send_request, split_semester},
 };
 
 pub async fn quit_handler(
@@ -12,8 +14,12 @@ pub async fn quit_handler(
     auth: AuthSession,
     Form(payload): Form<QuitRequest>,
 ) -> Result<StatusCode, AppError> {
-    let semester = get_current_semester(&state, &auth.session.tis_cookie, &auth.token).await?;
-    let (year, season) = semester.split_at(9);
+    let (year, season) = split_semester(&payload.semester).ok_or_else(|| {
+        AppError::with_status(
+            StatusCode::BAD_REQUEST,
+            anyhow::anyhow!("Invalid semester format"),
+        )
+    })?;
 
     let form_data = vec![
         ("p_pylx", payload.level),
