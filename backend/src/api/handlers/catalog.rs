@@ -1,12 +1,11 @@
 use crate::api::error::AppError;
 use crate::{
-    api::extractor::AuthSession,
-    models::catalog::CatalogRequest,
-    services::{catalog_service::get_catalog, meta_service::get_current_semester},
-    state::AppState,
+    api::extractor::AuthSession, models::catalog::CatalogRequest,
+    services::catalog_service::get_catalog, state::AppState, utils::tis::split_semester,
 };
 use axum::{
     extract::{Query, State},
+    http::StatusCode,
     response::IntoResponse,
 };
 use reqwest::header;
@@ -16,7 +15,12 @@ pub async fn catalog_handler(
     auth: AuthSession,
     Query(payload): Query<CatalogRequest>,
 ) -> Result<impl IntoResponse, AppError> {
-    let _ = get_current_semester(&state, &auth.session.tis_cookie, &auth.token).await?;
+    split_semester(&payload.semester).ok_or_else(|| {
+        AppError::with_status(
+            StatusCode::BAD_REQUEST,
+            anyhow::anyhow!("Invalid semester format"),
+        )
+    })?;
     let compress = get_catalog(
         &state,
         &auth.session.tis_cookie,
