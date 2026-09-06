@@ -1,8 +1,6 @@
 use serde::Deserialize;
-use ts_rs::TS;
 
-#[derive(Debug, Deserialize, TS)]
-#[ts(export, export_to = "../../frontend/src/bindings/UpdateRequest.ts")]
+#[derive(Debug, Deserialize)]
 pub struct UpdateRequest {
-    pub code: String,
+    pub id: String,
 }
