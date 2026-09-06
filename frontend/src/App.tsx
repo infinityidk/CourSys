@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import { api } from './api'
 import { useStore } from './store'
 import Login from './pages/Login'
@@ -14,37 +15,64 @@ const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchO
 const TAB_NAMES: Record<string, string> = { home: '首页', timetable: '我的课表', grades: '成绩单', schedule: '全校开课 / 排课' }
 
 function AppShell() {
-  const { tab, setTab, setSemester, setUser } = useStore()
+  const { tab, setTab, setSemester, setUser, clearPlanner } = useStore()
   const [appState, setAppState] = useState<'gate' | 'login' | 'loading' | 'app'>('gate')
 
   // Search & Filter state lifted for Schedule tab
   const [globalSearch, setGlobalSearch] = useState('')
   const [showFilter, setShowFilter] = useState(false)
 
+  const clearAuthenticatedState = useCallback(() => {
+    qc.clear()
+    localStorage.removeItem('coursys_grades')
+    clearPlanner()
+    setSemester('')
+    setUser(null)
+    setAppState('login')
+  }, [clearPlanner, setSemester, setUser])
+
+  const loadAuthenticatedState = useCallback(async () => {
+    const [metaResponse, userResponse] = await Promise.all([
+      api.get('/meta'),
+      api.get('/user/info'),
+    ])
+    setSemester(metaResponse.data.current_semester)
+    setUser(userResponse.data)
+  }, [setSemester, setUser])
+
   useEffect(() => {
-    Promise.all([api.get('/meta'), api.get('/user/info')])
-      .then(([m, u]) => {
-        setSemester(m.data.current_semester)
-        setUser(u.data)
+    localStorage.removeItem('coursys_grades')
+    loadAuthenticatedState()
+      .then(() => {
         const savedTab = localStorage.getItem('coursys_tab')
         if (savedTab && TAB_NAMES[savedTab]) setTab(savedTab)
         setAppState('app')
       })
-      .catch(() => setAppState('login'))
+      .catch(clearAuthenticatedState)
+  }, [clearAuthenticatedState, loadAuthenticatedState, setTab])
 
-    const t = setInterval(() => api.post('/online').catch(() => { }), 290000)
-    return () => clearInterval(t)
-  }, [])
+  useEffect(() => {
+    const interceptor = api.interceptors.response.use(
+      response => response,
+      (error: unknown) => {
+        if (isAxiosError(error) && error.response?.status === 401) clearAuthenticatedState()
+        return Promise.reject(error)
+      },
+    )
+    return () => api.interceptors.response.eject(interceptor)
+  }, [clearAuthenticatedState])
+
+  useEffect(() => {
+    if (appState !== 'app') return
+    const heartbeat = setInterval(() => api.post('/online').catch(() => { }), 290000)
+    return () => clearInterval(heartbeat)
+  }, [appState])
 
   const handleLogin = () => {
     setAppState('loading')
-    Promise.all([api.get('/meta'), api.get('/user/info')])
-      .then(([m, u]) => {
-        setSemester(m.data.current_semester)
-        setUser(u.data)
-        setAppState('app')
-      })
-      .catch(() => setAppState('login'))
+    loadAuthenticatedState()
+      .then(() => setAppState('app'))
+      .catch(clearAuthenticatedState)
   }
 
   // Gate / Loading splash

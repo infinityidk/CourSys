@@ -1,9 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect } from 'react'
-import { api } from '../api'
 import { useStore } from '../store'
 import { formatSemester, NATURE_COLORS } from '../utils/format'
-import type { GradesResponse } from '../bindings/GradesResponse'
+import { gradesQueryOptions } from '../gradesQuery'
 
 const COLORS: Record<string, string> = {
   "A+": "text-emerald-500", "A": "text-emerald-400", "A-": "text-emerald-300",
@@ -15,15 +13,7 @@ const COLORS: Record<string, string> = {
 
 export default function Grades() {
   const { user } = useStore()
-  const { data, isLoading } = useQuery<GradesResponse>({
-    queryKey: ['grades', user?.level],
-    queryFn: async () => (await api.get(`/grades?level=${user?.level || '1'}`)).data,
-    enabled: !!user,
-  })
-
-  useEffect(() => {
-    if (data?.grades && data.grades.length > 0) localStorage.setItem('coursys_grades', JSON.stringify(data.grades))
-  }, [data])
+  const { data, isLoading } = useQuery(gradesQueryOptions(user?.level))
 
   if (isLoading) return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 animate-pulse">
