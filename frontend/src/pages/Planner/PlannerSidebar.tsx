@@ -1,13 +1,28 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useStore } from '../../store'
+import { isAxiosError } from 'axios'
+import { useStore, type CartGroup } from '../../store'
 import { formatSlot } from '../../utils/format'
 import BlockedModal from './BlockedModal'
 import SolutionModal from './SolutionModal'
 import { api } from '../../api'
+import { MAX_SOLUTIONS } from '../../utils/solver'
+
+function isCartGroup(value: unknown): value is CartGroup {
+  if (typeof value !== 'object' || value === null) return false
+  const group = value as Record<string, unknown>
+  return typeof group.id === 'string' && Array.isArray(group.options)
+}
+
+function isCart(value: unknown): value is Record<string, CartGroup> {
+  return typeof value === 'object'
+    && value !== null
+    && !Array.isArray(value)
+    && Object.values(value).every(isCartGroup)
+}
 
 function GroupCard({ groupKey }: { groupKey: string }) {
-  const { cart, validIds, solutions, updateCartGroup, removeCartGroup, removeCartOption } = useStore()
+  const { cart, validIds, solutions, solutionLimitReached, updateCartGroup, removeCartGroup, removeCartOption } = useStore()
   const group = cart[groupKey]
   const [editingN, setEditingN] = useState(false)
 
@@ -46,7 +61,7 @@ function GroupCard({ groupKey }: { groupKey: string }) {
               </button>
             )}
             <span className="bg-zinc-800 px-1.5 rounded text-zinc-400">门</span>
-            {totalCount > 0 && (
+            {totalCount > 0 && !solutionLimitReached && (
               <span className={`ml-auto text-[9px] ${validCount === 0 ? "text-red-500" : validCount < group.target ? "text-amber-500" : "text-emerald-600"}`}>
                 {validCount}/{totalCount} 有效
               </span>
@@ -61,7 +76,7 @@ function GroupCard({ groupKey }: { groupKey: string }) {
       {/* Option List */}
       <div className="space-y-2">
         {group.options.map(opt => {
-          const isDead = solutions.length > 0 && !validIds.has(opt.id)
+          const isDead = !solutionLimitReached && solutions.length > 0 && !validIds.has(opt.id)
           return (
             <div key={opt.id} className={`relative p-2 rounded-lg border group/opt transition-all ${isDead ? "bg-red-950/10 border-red-900/30 opacity-70" : "bg-black/40 border-zinc-800/50"}`}>
               <div className="pr-6 space-y-0.5">
@@ -116,7 +131,7 @@ function GroupCard({ groupKey }: { groupKey: string }) {
 }
 
 export default function PlannerSidebar() {
-  const { cart, solutions, modals, setModals, setCart } = useStore()
+  const { cart, solutions, solutionLimitReached, modals, setModals, setCart } = useStore()
   const cartKeys = Object.keys(cart)
   const totalOptions = cartKeys.reduce((a, k) => a + cart[k].options.length, 0)
 
@@ -153,10 +168,15 @@ export default function PlannerSidebar() {
       {/* Footer */}
       <div className="p-4 border-t border-zinc-900 bg-zinc-950/50 backdrop-blur-sm space-y-3 shrink-0">
         <div className={`text-center p-3 rounded-xl text-xs font-bold font-mono transition-colors ${cartKeys.length === 0 ? "text-zinc-600 bg-zinc-900" :
-          solutions.length > 0 ? "text-emerald-400 bg-emerald-950/20 border border-emerald-900/30" :
-            "text-red-400 bg-red-950/20 border border-red-900/30 animate-pulse"
+          solutionLimitReached ? "text-amber-400 bg-amber-950/20 border border-amber-900/30" :
+            solutions.length > 0 ? "text-emerald-400 bg-emerald-950/20 border border-emerald-900/30" :
+              "text-red-400 bg-red-950/20 border border-red-900/30 animate-pulse"
           }`}>
-          {cartKeys.length === 0 ? "等待添加课程..." : solutions.length > 0 ? `${solutions.length} 种可行方案` : "方案冲突 / 无解"}
+          {cartKeys.length === 0
+            ? "等待添加课程..."
+            : solutionLimitReached
+              ? `搜索达到 ${MAX_SOLUTIONS.toLocaleString('en-US')} 方案上限；已找到 ${solutions.length} 种，结果不完整`
+              : solutions.length > 0 ? `${solutions.length} 种可行方案` : "方案冲突 / 无解"}
         </div>
         <button
           disabled={solutions.length === 0}
@@ -172,8 +192,11 @@ export default function PlannerSidebar() {
           onClick={async () => {
             try {
               await api.post('/export/planner', cart)
-            } catch (err: any) {
-              alert('导出失败: ' + (err.response?.data || err.message))
+            } catch (error: unknown) {
+              const detail = isAxiosError(error) && typeof error.response?.data === 'string'
+                ? error.response.data
+                : error instanceof Error ? error.message : '未知错误'
+              alert('导出失败: ' + detail)
             }
           }}
           disabled={cartKeys.length === 0}
@@ -191,10 +214,8 @@ export default function PlannerSidebar() {
               const reader = new FileReader()
               reader.onload = () => {
                 try {
-                  const data = JSON.parse(reader.result as string)
-                  if (typeof data === 'object' && Object.values(data).every(
-                    (g: any) => g && typeof g.id === 'string' && Array.isArray(g.options)
-                  )) {
+                  const data: unknown = JSON.parse(reader.result as string)
+                  if (isCart(data)) {
                     setCart(data)
                   } else {
                     alert('导入失败：数据格式不正确')

@@ -18,13 +18,14 @@ interface AppState {
     blocked: Slot[]
     validIds: Set<string>
     solutions: SolverSolution[]
+    solutionLimitReached: boolean
     modals: { blocked: boolean; result: boolean }
 
     // Setters
     setTab: (t: string) => void
     setSemester: (s: string) => void
     setPlannerSemester: (s: string | null) => void
-    setUser: (u: UserInfoResponse) => void
+    setUser: (u: UserInfoResponse | null) => void
     setModals: (m: { blocked: boolean; result: boolean }) => void
     clearPlanner: () => void
 
@@ -36,6 +37,7 @@ interface AppState {
     updateCartGroup: (code: string, delta: Partial<CartGroup>) => void
     setValidIds: (ids: Set<string>) => void
     setSolutions: (sols: SolverSolution[]) => void
+    setSolutionLimitReached: (reached: boolean) => void
     setCart: (cart: Record<string, CartGroup>) => void
 
     // Blocked time
@@ -51,6 +53,7 @@ export const useStore = create<AppState>((set) => ({
     blocked: [],
     validIds: new Set(),
     solutions: [],
+    solutionLimitReached: false,
     modals: { blocked: false, result: false },
 
     setTab: (t) => { set({ tab: t }); localStorage.setItem('coursys_tab', t) },
@@ -60,11 +63,13 @@ export const useStore = create<AppState>((set) => ({
     setModals: (m) => set({ modals: m }),
     setValidIds: (ids) => set({ validIds: ids }),
     setSolutions: (sols) => set({ solutions: sols }),
+    setSolutionLimitReached: (reached) => set({ solutionLimitReached: reached }),
 
     clearPlanner: () => set({
         cart: {},
         validIds: new Set(),
         solutions: [],
+        solutionLimitReached: false,
         plannerSemester: null
     }),
 

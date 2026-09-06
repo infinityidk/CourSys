@@ -1,5 +1,5 @@
 import type { Slot } from '../bindings/Slot'
-const WEEKS = 30; const DAYS = 7; const PERIODS = 14
+const WEEKS = 30; const DAYS = 7; const PERIODS = 11
 const WEEK_OFFSET = DAYS * PERIODS; const DAY_OFFSET = PERIODS
 export function getBitIndex(week: number, day: number, period: number): bigint {
     if (week < 1 || week > WEEKS || day < 1 || day > DAYS || period < 1 || period > PERIODS) return -1n

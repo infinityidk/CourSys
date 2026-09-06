@@ -1,10 +1,17 @@
 import { useState, useMemo, useRef } from 'react'
 import { toPng } from 'html-to-image'
+import { isAxiosError } from 'axios'
 import { formatSemester } from '../../utils/format'
-import { useStore } from '../../store'
+import { useStore, type CartOption } from '../../store'
 import type { Slot } from '../../bindings/Slot'
 import { api } from '../../api'
 
+type ScheduledCartItem = CartOption & { groupIndex: number }
+type GridItem = Slot & {
+  meta: ScheduledCartItem
+  kind?: 'theory' | 'practice'
+  teacher: string | null
+}
 
 const PERIOD_ROWS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
 const DAYS = ['一', '二', '三', '四', '五', '六', '日']
@@ -26,17 +33,17 @@ export default function SolutionModal({ onClose }: { onClose: () => void }) {
   const exportRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
 
-  const groups = Object.values(cart)
+  const groups = useMemo(() => Object.values(cart), [cart])
   const currentSolution = solutions[idx]
 
   const items = useMemo(() => {
     if (!currentSolution) return []
-    const list: any[] = []
+    const list: ScheduledCartItem[] = []
     currentSolution.ids.forEach(id => {
       for (const g of groups) {
         const match = g.options.find(o => o.id === id)
         if (match) {
-          list.push({ ...match, _groupIndex: groups.indexOf(g) })
+          list.push({ ...match, groupIndex: groups.indexOf(g) })
           break
         }
       }
@@ -59,22 +66,25 @@ export default function SolutionModal({ onClose }: { onClose: () => void }) {
         data: dataUrl,
         filename: `方案${idx + 1}.png`
       })
-    } catch (err: any) {
-      alert('导出图片失败: ' + (err.response?.data || err.message))
+    } catch (error: unknown) {
+      const detail = isAxiosError(error) && typeof error.response?.data === 'string'
+        ? error.response.data
+        : error instanceof Error ? error.message : '未知错误'
+      alert('导出图片失败: ' + detail)
     } finally {
       grid.style.overflow = prev
     }
   }
 
-  const gridItems = useMemo(() => {
+  const gridItems = useMemo<GridItem[]>(() => {
     return items.flatMap(item => {
       if (item.classSlots && item.groupSlots) {
         return [
-          ...item.classSlots.filter((s: Slot) => s.weeks.includes(week)).map((s: Slot) => ({ ...s, meta: item, kind: 'theory' as const, teacher: item.classTeacher })),
-          ...item.groupSlots.filter((s: Slot) => s.weeks.includes(week)).map((s: Slot) => ({ ...s, meta: item, kind: 'practice' as const, teacher: item.groupTeacher }))
+          ...item.classSlots.filter(s => s.weeks.includes(week)).map(s => ({ ...s, meta: item, kind: 'theory' as const, teacher: item.classTeacher })),
+          ...item.groupSlots.filter(s => s.weeks.includes(week)).map(s => ({ ...s, meta: item, kind: 'practice' as const, teacher: item.groupTeacher }))
         ]
       }
-      return item.slots.filter((s: Slot) => s.weeks.includes(week)).map((s: Slot) => ({ ...s, meta: item, teacher: item.classTeacher || item.groupTeacher }))
+      return item.slots.filter(s => s.weeks.includes(week)).map(s => ({ ...s, meta: item, teacher: item.classTeacher || item.groupTeacher }))
     })
   }, [items, week])
 
@@ -160,7 +170,7 @@ export default function SolutionModal({ onClose }: { onClose: () => void }) {
               </div>
             ))}
 
-            {gridItems.map((item: any, i: number) => {
+            {gridItems.map((item, i) => {
               const rowStart = item.period[0] + 1
               const rowSpan = item.period[1] - item.period[0] + 1
               const colStart = item.day + 1
@@ -171,7 +181,7 @@ export default function SolutionModal({ onClose }: { onClose: () => void }) {
                 <div
                   key={i}
                   style={{ gridRow: `${rowStart} / span ${rowSpan}`, gridColumn: `${colStart}` }}
-                  className={`m-1 p-3 rounded-xl border-l-4 shadow-lg flex flex-col justify-center gap-1 overflow-hidden transition-transform hover:scale-[1.02] hover:z-10 cursor-default ${COLORS[item.meta._groupIndex % COLORS.length]}`}
+                  className={`m-1 p-3 rounded-xl border-l-4 shadow-lg flex flex-col justify-center gap-1 overflow-hidden transition-transform hover:scale-[1.02] hover:z-10 cursor-default ${COLORS[item.meta.groupIndex % COLORS.length]}`}
                 >
                   <div className="flex items-center gap-1.5">
                     <div className="text-xs font-black text-white leading-snug line-clamp-2">{item.meta.name}</div>
