@@ -13,13 +13,13 @@ type CatalogInfoCache =
 #[derive(Clone)]
 pub struct SemesterInfo {
     pub current: String,
-    pub valid: Vec<String>,
     pub expires_at: i64,
 }
 
 #[derive(Clone)]
 pub struct AppState {
     pub session_store: Arc<DashMap<String, (Instant, crate::models::session::UserSession)>>,
+    pub session_creation_lock: Arc<std::sync::Mutex<()>>,
     pub http_client: reqwest::Client,
     pub semester_cache: Arc<RwLock<Option<SemesterInfo>>>,
     pub meta_fetch_lock: Arc<Mutex<()>>,
@@ -45,6 +45,7 @@ impl AppState {
 
         Self {
             session_store: Arc::new(DashMap::new()),
+            session_creation_lock: Arc::new(std::sync::Mutex::new(())),
             http_client,
             semester_cache: Arc::new(RwLock::new(None)),
             meta_fetch_lock: Arc::new(Mutex::new(())),

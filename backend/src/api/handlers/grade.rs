@@ -25,8 +25,8 @@ pub async fn grades_handler(
         fetch_gpa_summary(&state, &auth.session.tis_cookie, &auth.token)
     );
 
-    let grades = grades_res.unwrap_or_default();
-    let (gpa, ranking, years) = gpa_res.unwrap_or((0.0, String::new(), vec![]));
+    let grades = grades_res?;
+    let (gpa, ranking, years) = gpa_res?;
 
     Ok(Json(GradesResponse {
         gpa,

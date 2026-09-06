@@ -1,5 +1,4 @@
 use crate::{
-    services::catalog_service::deps_path,
     state::{AppState, SemesterInfo},
     utils::tis::query_catalog_page,
 };
@@ -44,8 +43,8 @@ pub async fn get_current_semester(
     let mut current = None;
 
     for (year_str, season_str) in &seq {
-        let json = query_catalog_page(state, cookie, token, year_str, season_str, 1, 1).await?;
-        if !json["rwList"]["list"].as_array().unwrap().is_empty() {
+        let page = query_catalog_page(state, cookie, token, year_str, season_str, 1, 1).await?;
+        if !page.courses.list.is_empty() {
             current = Some(format!("{year_str}{season_str}"));
             break;
         }
@@ -53,43 +52,14 @@ pub async fn get_current_semester(
 
     let current = current.ok_or_else(|| anyhow::anyhow!("Failed to fetch semester"))?;
 
-    let mut start: i32 = current[..4].parse()?;
-    let mut season: i32 = current[9..].parse()?;
-    let mut valid = Vec::with_capacity(4);
-    valid.push(current.clone());
-    for _ in 0..3 {
-        season -= 1;
-        if season == 0 {
-            season = 3;
-            start -= 1;
-        }
-        valid.push(format!("{}-{}{}", start, start + 1, season));
-    }
-
     let next_midnight = tz
         .with_ymd_and_hms(now.year(), now.month(), now.day(), 0, 0, 0)
         .unwrap()
         + chrono::Duration::try_days(1).unwrap();
     let expires_at = next_midnight.timestamp();
 
-    let old_last = {
-        let cache = state.semester_cache.read().await;
-        cache.as_ref().and_then(|info| info.valid.last().cloned())
-    };
-    if let Some(old) = old_last
-        && Some(&old) != valid.last()
-    {
-        state.compressed_catalog.remove(&old);
-        state.catalog_info_cache.remove(&old);
-        state.semester_locks.remove(&old);
-        let old_path = deps_path(&old);
-        let _ = tokio::fs::remove_file(old_path).await;
-        tracing::info!("Removed caches for oldest semester: {old}");
-    }
-
     let info = SemesterInfo {
         current: current.clone(),
-        valid,
         expires_at,
     };
     let mut cache = state.semester_cache.write().await;

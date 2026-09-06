@@ -1,10 +1,19 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-#[derive(Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../../frontend/src/bindings/GradeRequest.ts")]
+#[derive(Serialize, Deserialize)]
 pub struct GradeRequest {
     pub level: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RawGradeResponse {
+    pub content: RawGradeContent,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RawGradeContent {
+    pub list: Vec<GradeItem>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,4 +108,15 @@ pub struct GradesResponse {
     pub ranking: String,
     pub years: Vec<YearGpa>,
     pub grades: Vec<GradeResponse>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RawGpaResponse, RawGradeResponse};
+
+    #[test]
+    fn rejects_incomplete_grade_and_gpa_payloads() {
+        assert!(serde_json::from_str::<RawGradeResponse>(r#"{"content":{}}"#).is_err());
+        assert!(serde_json::from_str::<RawGpaResponse>(r#"{"xfjandpm":{}}"#).is_err());
+    }
 }

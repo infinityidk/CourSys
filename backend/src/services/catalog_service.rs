@@ -1,15 +1,15 @@
 use crate::models::catalog::{Class, Course, Dependency, Group, Leaf, Node, RawCourse, Slot};
 use crate::state::AppState;
 use crate::utils::compress::compress_catalog;
-use crate::utils::parser::{get_era, parse_info, parse_slots};
+use crate::utils::parser::{get_era, parse_course_sequence, parse_info, parse_slots};
 use crate::utils::tis::{query_catalog_page, send_request};
 use anyhow::Context;
 use async_recursion::async_recursion;
 use futures::{StreamExt, TryStreamExt, stream};
 use itertools::Itertools;
-use serde_json::Value;
+use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -22,13 +22,21 @@ struct BuildCnfContext<'a> {
     list_type: &'a str,
 }
 
-fn from_list(list: &[Value], by_code: &mut HashMap<String, Vec<RawCourse>>) -> anyhow::Result<()> {
-    let courses: Vec<RawCourse> = serde_json::from_value(Value::Array(list.to_vec()))
-        .context("Failed to deserialize catalog page list")?;
+#[derive(Deserialize)]
+struct LeafResponse {
+    list: Vec<Leaf>,
+}
+
+#[derive(Deserialize)]
+struct NodeResponse {
+    #[serde(rename = "kzList1")]
+    nodes: Vec<Node>,
+}
+
+fn add_courses(courses: Vec<RawCourse>, by_code: &mut HashMap<String, Vec<RawCourse>>) {
     for raw in courses {
         by_code.entry(raw.code.clone()).or_default().push(raw);
     }
-    Ok(())
 }
 
 async fn fetch_leaves(
@@ -39,7 +47,7 @@ async fn fetch_leaves(
 ) -> Result<HashMap<String, HashSet<Dependency>>, anyhow::Error> {
     let url = "https://tis.sustech.edu.cn/kck/xxxxkzkc/queryXxkc";
     let payload = serde_json::json!({ "kcid": course_id });
-    let json: Value = send_request(
+    let response: LeafResponse = send_request(
         state
             .http_client
             .post(url)
@@ -49,9 +57,8 @@ async fn fetch_leaves(
         state,
     )
     .await?;
-    let list: Vec<Leaf> = serde_json::from_value(json["list"].clone())?;
     let mut leaves = HashMap::new();
-    for raw in list {
+    for raw in response.list {
         leaves
             .entry(raw.group_code)
             .or_insert_with(HashSet::new)
@@ -86,7 +93,7 @@ async fn build_cnf(
         vec![("kzdm", ""), ("kcid", cid), ("kzlx", ctx.list_type)]
     };
 
-    let json: Value = send_request(
+    let response: NodeResponse = send_request(
         ctx.state
             .http_client
             .post("https://tis.sustech.edu.cn/kck/xxxxkzkc/queryKzxx")
@@ -96,16 +103,7 @@ async fn build_cnf(
         ctx.state,
     )
     .await?;
-    let raw_nodes: Vec<Node> = json["kzList1"]
-        .as_array()
-        .map(|arr| {
-            serde_json::from_value(Value::Array(arr.clone()))
-                .inspect_err(|e| tracing::warn!("Failed to deserialize kzList1 as Vec<Node>: {e}"))
-        })
-        .transpose()?
-        .unwrap_or_default();
-
-    let child_futures = raw_nodes.into_iter().map(|node| {
+    let child_futures = response.nodes.into_iter().map(|node| {
         let group_code = node.group_code;
         let relation = node.relation;
         async move { build_cnf(ctx, Some(&group_code), None, relation.as_deref()).await }
@@ -115,7 +113,7 @@ async fn build_cnf(
         .try_collect()
         .await?;
 
-    if relation.unwrap() == "1" {
+    if relation == Some("1") {
         let product = children_cnf.into_iter().multi_cartesian_product();
         let mut result = Vec::new();
         for combination in product {
@@ -174,24 +172,31 @@ async fn fetch_catalog_full(
     let (year, season) = semester.split_at(9);
     let first = query_catalog_page(state, cookie, token, year, season, 1, 500).await?;
     let mut by_code = HashMap::new();
-    let pages = first["rwList"]["pages"].as_i64().unwrap();
-    from_list(first["rwList"]["list"].as_array().unwrap(), &mut by_code)?;
+    let pages = first.courses.pages;
+    if pages < 1 {
+        return Err(anyhow::anyhow!(
+            "Invalid catalog response: pages must be positive"
+        ));
+    }
+    add_courses(first.courses.list, &mut by_code);
     let page_futures =
         (2..=pages).map(|page| query_catalog_page(state, cookie, token, year, season, page, 500));
     let mut st = stream::iter(page_futures).buffer_unordered(8);
     while let Some(result) = st.next().await {
-        let json = result?;
-        from_list(json["rwList"]["list"].as_array().unwrap(), &mut by_code)?;
+        let page = result?;
+        add_courses(page.courses.list, &mut by_code);
     }
 
     let mut courses = HashMap::new();
     for (_, raws) in by_code {
-        let mut by_class_num: HashMap<String, Vec<&RawCourse>> = HashMap::new();
+        let mut by_class_num: HashMap<String, Vec<(&RawCourse, Option<String>)>> = HashMap::new();
         for raw in &raws {
+            let (class_num, group_num) = parse_course_sequence(&raw.seq)
+                .with_context(|| format!("Invalid course sequence for {}", raw.code))?;
             by_class_num
-                .entry(raw.seq[1..3].to_string())
+                .entry(class_num)
                 .or_default()
-                .push(raw);
+                .push((raw, group_num));
         }
 
         let mut classes = Vec::new();
@@ -199,21 +204,22 @@ async fn fetch_catalog_full(
         for (class_num, items) in by_class_num {
             let mut class_raw = None;
             let mut group_raws = Vec::new();
-            for raw in items {
-                if raw.seq.len() == 3 {
-                    class_raw = Some(raw);
+            for (raw, group_num) in items {
+                if let Some(group_num) = group_num {
+                    group_raws.push((raw, group_num));
                 } else {
-                    group_raws.push(raw);
+                    class_raw = Some(raw);
                 }
             }
 
-            let class_raw = class_raw.unwrap();
+            let class_raw = class_raw.ok_or_else(|| {
+                anyhow::anyhow!("Invalid catalog response: class {class_num} has no base row")
+            })?;
             let class_slots = parse_slots(class_raw.slots.as_deref());
             let class_slots_set: HashSet<Slot> = class_slots.iter().cloned().collect();
 
             let mut groups = Vec::new();
-            for raw in group_raws {
-                let group_seq = (raw.seq.as_bytes()[3] - b'A' + 1).to_string();
+            for (raw, group_seq) in group_raws {
                 let group_all = parse_slots(raw.slots.as_deref());
                 let group_slots = group_all
                     .into_iter()
@@ -262,7 +268,9 @@ async fn fetch_catalog_full(
             };
             classes.push(class);
         }
-        let first_raw = &raws[0];
+        let first_raw = raws
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("Invalid catalog response: empty course group"))?;
         let era = get_era(Some(&first_raw.code), Some(&first_raw.level));
         courses.insert(
             first_raw.code.clone(),
@@ -289,25 +297,12 @@ pub async fn get_catalog(
     token: &str,
     semester: &str,
 ) -> Result<Vec<u8>, anyhow::Error> {
-    let is_latest = {
-        let cache_lock = state.semester_cache.read().await;
-        let valid = cache_lock
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Semester cache not initialized"))?
-            .valid
-            .clone();
-        if !valid.contains(&semester.to_string()) {
-            return Err(anyhow::anyhow!("Invalid semester"));
-        }
-        valid.first() == Some(&semester.to_string())
-    };
-
     // fast path cache read
     {
         let cache = &state.compressed_catalog;
         if let Some(r) = cache.get(semester) {
             let (ts, data) = r.value();
-            if !is_latest || ts.elapsed() < Duration::from_millis(500) {
+            if ts.elapsed() < Duration::from_millis(500) {
                 return Ok(data.clone());
             }
         }
@@ -325,7 +320,7 @@ pub async fn get_catalog(
         let cache = &state.compressed_catalog;
         if let Some(r) = cache.get(semester) {
             let (ts, data) = r.value();
-            if !is_latest || ts.elapsed() < Duration::from_millis(500) {
+            if ts.elapsed() < Duration::from_millis(500) {
                 return Ok(data.clone());
             }
         }
@@ -398,46 +393,98 @@ pub async fn get_catalog(
         .iter()
         .map(|(code, (_, deps))| (code.clone(), deps.clone()))
         .collect();
-    let sem = semester.to_string();
-    tokio::spawn(async move {
-        if let Err(e) = save_deps_file(&sem, &deps_only).await {
-            tracing::warn!("Failed to save deps file for {sem}: {e}");
-        }
-    });
+    if let Err(e) = save_deps_file(semester, &deps_only).await {
+        tracing::warn!("Failed to save deps file for {semester}: {e}");
+    }
     let compressed = tokio::task::spawn_blocking(move || compress_catalog(&raw_data))
         .await
-        .unwrap();
+        .context("Catalog compression task failed")?;
     let comp_cache = state.compressed_catalog.clone();
     comp_cache.insert(semester.to_string(), (Instant::now(), compressed.clone()));
 
     Ok(compressed)
 }
 
-pub fn deps_path(semester: &str) -> PathBuf {
-    PathBuf::from("data").join(format!("deps_{semester}.json"))
+fn deps_filename(semester: &str) -> String {
+    format!("deps_{semester}.json")
+}
+
+fn deps_path_in(base: &Path, semester: &str) -> PathBuf {
+    base.join(deps_filename(semester))
+}
+
+fn deps_cache_path(semester: &str) -> Option<PathBuf> {
+    dirs::cache_dir().map(|base| deps_path_in(&base.join("CourSys"), semester))
+}
+
+fn deps_seed_path(semester: &str) -> Option<PathBuf> {
+    let filename = deps_filename(semester);
+    let packaged = std::env::current_exe()
+        .ok()
+        .and_then(|executable| executable.parent().map(|parent| parent.join("data")))
+        .map(|data_dir| data_dir.join(&filename));
+    if packaged.as_ref().is_some_and(|path| path.is_file()) {
+        return packaged;
+    }
+
+    #[cfg(debug_assertions)]
+    {
+        let development = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("data")
+            .join(filename);
+        if development.is_file() {
+            return Some(development);
+        }
+    }
+
+    None
+}
+
+async fn read_deps_file(
+    path: &Path,
+) -> Result<HashMap<String, Option<Vec<Vec<Dependency>>>>, anyhow::Error> {
+    let data = tokio::fs::read_to_string(path).await?;
+    if data.trim().is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(serde_json::from_str(&data)?)
 }
 
 async fn load_deps_file(
     semester: &str,
 ) -> Result<HashMap<String, Option<Vec<Vec<Dependency>>>>, anyhow::Error> {
-    let path = deps_path(semester);
-    if !path.exists() {
-        return Ok(HashMap::new());
+    if let Some(path) = deps_cache_path(semester)
+        && path.is_file()
+    {
+        match read_deps_file(&path).await {
+            Ok(deps) => return Ok(deps),
+            Err(error) => tracing::warn!(
+                path = %path.display(),
+                %error,
+                "Failed to read dependency cache; falling back to packaged data"
+            ),
+        }
     }
-    let data = tokio::fs::read_to_string(&path).await?;
-    if data.trim().is_empty() {
-        return Ok(HashMap::new());
+
+    if let Some(path) = deps_seed_path(semester) {
+        return read_deps_file(&path).await;
     }
-    let deps = serde_json::from_str(&data)?;
-    Ok(deps)
+
+    Ok(HashMap::new())
 }
 
 async fn save_deps_file(
     semester: &str,
     deps: &HashMap<String, Option<Vec<Vec<Dependency>>>>,
 ) -> Result<(), anyhow::Error> {
-    tokio::fs::create_dir_all("data").await?;
-    let path = deps_path(semester);
+    let Some(path) = deps_cache_path(semester) else {
+        tracing::warn!("User cache directory is unavailable; dependency cache is in-memory only");
+        return Ok(());
+    };
+    let cache_dir = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Dependency cache path has no parent"))?;
+    tokio::fs::create_dir_all(cache_dir).await?;
     let tmp = path.with_extension("tmp");
     let ordered: BTreeMap<_, _> = deps
         .iter()
@@ -459,4 +506,19 @@ async fn save_deps_file(
     tokio::fs::write(&tmp, &json).await?;
     tokio::fs::rename(&tmp, &path).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{deps_filename, deps_path_in};
+    use std::path::Path;
+
+    #[test]
+    fn dependency_paths_are_scoped_to_the_selected_base() {
+        assert_eq!(deps_filename("2026-20271"), "deps_2026-20271.json");
+        assert_eq!(
+            deps_path_in(Path::new("cache-root"), "2026-20271"),
+            Path::new("cache-root").join("deps_2026-20271.json")
+        );
+    }
 }

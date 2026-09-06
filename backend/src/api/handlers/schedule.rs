@@ -1,17 +1,15 @@
 use crate::api::error::AppError;
+use crate::{
+    api::extractor::AuthSession,
+    models::schedule::{RawScheduleResponse, ScheduleRequest, ScheduleResponse},
+    state::AppState,
+    utils::parser::{parse_course_sequence, parse_info, parse_slots},
+    utils::tis::{send_request, split_semester},
+};
 use axum::{
     Json,
     extract::{Query, State},
     http::StatusCode,
-};
-use serde_json::Value;
-
-use crate::{
-    api::extractor::AuthSession,
-    models::schedule::{ScheduleItem, ScheduleRequest, ScheduleResponse},
-    state::AppState,
-    utils::parser::{parse_info, parse_slots},
-    utils::tis::send_request,
 };
 
 pub async fn schedule_handler(
@@ -19,14 +17,13 @@ pub async fn schedule_handler(
     auth: AuthSession,
     Query(payload): Query<ScheduleRequest>,
 ) -> Result<Json<(String, Vec<ScheduleResponse>)>, AppError> {
-    if payload.semester.len() != 10 {
-        return Err(AppError::with_status(
+    let (year, season) = split_semester(&payload.semester).ok_or_else(|| {
+        AppError::with_status(
             StatusCode::BAD_REQUEST,
             anyhow::anyhow!("Invalid semester format"),
-        ));
-    }
-    let (year, season) = payload.semester.split_at(9);
-    let json: Value = send_request(
+        )
+    })?;
+    let response: RawScheduleResponse = send_request(
         state
             .http_client
             .post("https://tis.sustech.edu.cn/Xsxk/queryYxkc")
@@ -40,25 +37,19 @@ pub async fn schedule_handler(
     )
     .await?;
 
-    let schedule = json["yxkcList"]
-        .as_array()
-        .ok_or_else(|| anyhow::anyhow!("Invalid schedule response: missing yxkcList"))?;
+    let total_coin = response
+        .settings
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("Invalid schedule response: missing enrollment settings"))?
+        .total_coin
+        .clone();
 
-    let items: Vec<ScheduleItem> =
-        serde_json::from_value(serde_json::Value::Array(schedule.clone()))?;
-
-    let responses = items
+    let responses = response
+        .courses
         .into_iter()
-        .map(|item| {
-            let (class, group) = if item.seq.len() > 3 {
-                (
-                    item.seq[1..3].to_string(),
-                    Some((item.seq.as_bytes()[3] - b'A' + 1).to_string()),
-                )
-            } else {
-                (item.seq[1..3].to_string(), None)
-            };
-            ScheduleResponse {
+        .map(|item| -> Result<ScheduleResponse, anyhow::Error> {
+            let (class, group) = parse_course_sequence(&item.seq)?;
+            Ok(ScheduleResponse {
                 class,
                 group,
                 code: item.code,
@@ -80,14 +71,9 @@ pub async fn schedule_handler(
                 graduate_capacity: item.graduate_capacity,
                 grade_type: item.grade_type,
                 coin: item.coin,
-            }
+            })
         })
-        .collect();
-
-    let total_coin = json["xkgzszList"][0]["jfxs"]
-        .as_str()
-        .unwrap_or("0")
-        .to_string();
+        .collect::<Result<Vec<_>, _>>()?;
 
     Ok(Json((total_coin, responses)))
 }

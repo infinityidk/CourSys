@@ -214,6 +214,7 @@ dependencies = [
  "bytes",
  "chrono",
  "dashmap",
+ "dirs",
  "futures",
  "itertools",
  "mime_guess",

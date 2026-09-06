@@ -1,10 +1,21 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-#[derive(Debug, Deserialize, TS)]
-#[ts(export, export_to = "../../frontend/src/bindings/CatalogRequest.ts")]
+#[derive(Debug, Deserialize)]
 pub struct CatalogRequest {
     pub semester: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RawCatalogPage {
+    #[serde(rename = "rwList")]
+    pub courses: RawCatalogList,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RawCatalogList {
+    pub pages: i64,
+    pub list: Vec<RawCourse>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -134,6 +145,5 @@ pub struct Course {
     pub department: String,
     pub dependencies: Option<Vec<Vec<Dependency>>>,
     pub classes: Vec<Class>,
-    #[serde(skip_serializing)]
     pub id: String,
 }

@@ -8,6 +8,7 @@ static SLOT_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 });
 static INFO_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r".*选课要求:\s*([\s\S]*?)</p>").unwrap());
+const MAX_TEACHING_PERIOD: i32 = 11;
 
 pub fn get_era(code: Option<&str>, level: Option<&str>) -> String {
     if level == Some("2") {
@@ -25,6 +26,23 @@ pub fn parse_info(text: &str) -> Option<String> {
         .and_then(|caps| caps.get(1).map(|m| m.as_str().trim().to_string()))
 }
 
+pub fn parse_course_sequence(sequence: &str) -> anyhow::Result<(String, Option<String>)> {
+    let class = sequence
+        .get(1..3)
+        .ok_or_else(|| anyhow::anyhow!("Course sequence is missing its class number"))?;
+    let group = sequence
+        .as_bytes()
+        .get(3)
+        .map(|value| {
+            if !value.is_ascii_uppercase() {
+                return Err(anyhow::anyhow!("Course sequence has an invalid group"));
+            }
+            Ok((value - b'A' + 1).to_string())
+        })
+        .transpose()?;
+    Ok((class.to_string(), group))
+}
+
 pub fn parse_slots(html: Option<&str>) -> Vec<Slot> {
     let Some(text) = html else {
         return Vec::new();
@@ -33,11 +51,20 @@ pub fn parse_slots(html: Option<&str>) -> Vec<Slot> {
     let mut raw_map: HashMap<(i32, (i32, i32), String), Vec<i32>> = HashMap::new();
 
     for caps in SLOT_REGEX.captures_iter(text) {
-        let w_str = &caps[1];
-        let mode_str = &caps[2];
-        let d_str = &caps[3];
-        let p_str = &caps[4];
-        let room = caps[5].trim().to_string();
+        let (Some(w_str), Some(mode_str), Some(d_str), Some(p_str), Some(room)) = (
+            caps.get(1),
+            caps.get(2),
+            caps.get(3),
+            caps.get(4),
+            caps.get(5),
+        ) else {
+            continue;
+        };
+        let w_str = w_str.as_str();
+        let mode_str = mode_str.as_str();
+        let d_str = d_str.as_str();
+        let p_str = p_str.as_str();
+        let room = room.as_str().trim().to_string();
 
         let mode = match mode_str {
             "单周" => 1,
@@ -76,8 +103,18 @@ pub fn parse_slots(html: Option<&str>) -> Vec<Slot> {
             _ => continue,
         };
 
-        let (s_str, e_str) = p_str.split_once('-').expect("p_str should contain '-'");
-        let period = (s_str.parse().unwrap(), e_str.parse().unwrap());
+        let parsed_period = if let Some((start, end)) = p_str.split_once('-') {
+            start.parse::<i32>().ok().zip(end.parse::<i32>().ok())
+        } else {
+            p_str.parse::<i32>().ok().map(|period| (period, period))
+        };
+        let Some(period @ (start, end)) = parsed_period else {
+            continue;
+        };
+        if start < 1 || start > end || end > MAX_TEACHING_PERIOD {
+            tracing::warn!(start, end, "Ignoring invalid teaching period");
+            continue;
+        }
 
         raw_map
             .entry((day, period, room))
@@ -102,7 +139,9 @@ pub fn parse_slots(html: Option<&str>) -> Vec<Slot> {
             continue;
         }
 
-        let (mut current_start, mut current_end) = periods[0];
+        let Some(&(mut current_start, mut current_end)) = periods.first() else {
+            continue;
+        };
 
         for &(ns, ne) in periods.iter().skip(1) {
             if ns <= current_end + 1 {
@@ -126,4 +165,36 @@ pub fn parse_slots(html: Option<&str>) -> Vec<Slot> {
         });
     }
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_course_sequence, parse_slots};
+
+    #[test]
+    fn parses_course_sequences_without_unchecked_slicing() {
+        assert_eq!(
+            parse_course_sequence("001A").unwrap(),
+            ("01".to_string(), Some("1".to_string()))
+        );
+        assert_eq!(
+            parse_course_sequence("001").unwrap(),
+            ("01".to_string(), None)
+        );
+        assert!(parse_course_sequence("短").is_err());
+        assert!(parse_course_sequence("0011").is_err());
+    }
+
+    #[test]
+    fn parses_single_period_within_the_teaching_domain() {
+        let slots = parse_slots(Some("1-2周,星期一第11节 教室A"));
+        assert_eq!(slots.len(), 1);
+        assert_eq!(slots[0].period, (11, 11));
+    }
+
+    #[test]
+    fn ignores_periods_outside_the_teaching_domain() {
+        let slots = parse_slots(Some("1-2周,星期一第11-12节 教室A"));
+        assert!(slots.is_empty());
+    }
 }

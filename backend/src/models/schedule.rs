@@ -3,10 +3,23 @@ use ts_rs::TS;
 
 use crate::models::catalog::Slot;
 
-#[derive(Debug, Deserialize, TS)]
-#[ts(export, export_to = "../../frontend/src/bindings/ScheduleRequest.ts")]
+#[derive(Debug, Deserialize)]
 pub struct ScheduleRequest {
     pub semester: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RawScheduleResponse {
+    #[serde(rename = "yxkcList")]
+    pub courses: Vec<ScheduleItem>,
+    #[serde(rename = "xkgzszList")]
+    pub settings: Vec<RawScheduleSettings>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RawScheduleSettings {
+    #[serde(rename = "jfxs")]
+    pub total_coin: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

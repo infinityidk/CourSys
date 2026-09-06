@@ -1,11 +1,9 @@
 use std::collections::BTreeMap;
 
-use crate::models::grade::{GradeItem, GradeResponse, RawGpaResponse, SeasonGpa, YearGpa};
+use crate::models::grade::{GradeResponse, RawGpaResponse, RawGradeResponse, SeasonGpa, YearGpa};
 use crate::models::user::{UserInfoRequest, UserInfoResponse};
 use crate::state::AppState;
 use crate::utils::tis::{send_request, validate_tis_response};
-use anyhow::Context;
-use serde_json::Value;
 
 pub async fn keep_alive(state: &AppState, cookie: &str, token: &str) -> Result<(), anyhow::Error> {
     let res = state
@@ -27,7 +25,7 @@ pub async fn fetch_user_info(
     cookie: &str,
     token: &str,
 ) -> Result<UserInfoResponse, anyhow::Error> {
-    let tis_data: Value = send_request(
+    let info: UserInfoRequest = send_request(
         state
             .http_client
             .post("https://tis.sustech.edu.cn/UserManager/queryxsxx")
@@ -37,8 +35,6 @@ pub async fn fetch_user_info(
     )
     .await?;
 
-    let info =
-        serde_json::from_value::<UserInfoRequest>(tis_data).context("Failed to fetch user info")?;
     Ok(UserInfoResponse {
         level: info.level,
         grade: info.grade,
@@ -59,7 +55,7 @@ pub async fn fetch_grades(
         "pageSize": 1000,
     });
 
-    let tis_data: Value = send_request(
+    let response: RawGradeResponse = send_request(
         state
             .http_client
             .post("https://tis.sustech.edu.cn/cjgl/grcjcx/grcjcx")
@@ -70,10 +66,8 @@ pub async fn fetch_grades(
     )
     .await?;
 
-    let item = serde_json::from_value::<Vec<GradeItem>>(tis_data["content"]["list"].clone())
-        .unwrap_or_default();
     let mut res = Vec::new();
-    for i in item {
+    for i in response.content.list {
         res.push(GradeResponse {
             code: i.code,
             name: i.name,
@@ -107,11 +101,7 @@ pub async fn fetch_gpa_summary(
     .await?;
     let mut map: BTreeMap<String, (f64, Vec<SeasonGpa>)> = BTreeMap::new();
     for s in raw.semesters {
-        let season_name = if s.full_name.len() > 4 {
-            s.full_name[4..].to_string()
-        } else {
-            s.full_name
-        };
+        let season_name = s.full_name.chars().skip(4).collect();
         map.entry(s.year)
             .or_insert((s.year_gpa, vec![]))
             .1
