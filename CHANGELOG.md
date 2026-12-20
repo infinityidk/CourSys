@@ -1,5 +1,37 @@
 # Changelog
 
+## [2.0.0](https://github.com/infinityidk/CourSys/compare/v1.2.1...v2.0.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* Only version 2 planner files can be imported. Desktop releases now ship as standalone executables without a data directory.
+
+### Features
+
+* accept structurally valid semesters ([173df4d](https://github.com/infinityidk/CourSys/commit/173df4dfdfa231a26e7b81eae56e2044f12945a5))
+* unify course selection and timetable planning ([ae10754](https://github.com/infinityidk/CourSys/commit/ae107544c2d57aa007edc809642a248a66f2f5a8))
+
+
+### Bug Fixes
+
+* accept any valid catalog semester ([df64a41](https://github.com/infinityidk/CourSys/commit/df64a41d4bc69081f13f8e199424185ec81d1d15))
+* align catalog with planner and TIS identity ([771e351](https://github.com/infinityidk/CourSys/commit/771e351da2068f255101bc76c73eac824035b346))
+* carry semester through enrollment mutations ([a1e2b5f](https://github.com/infinityidk/CourSys/commit/a1e2b5fd1baef9b4304fc02daf020efbb307213f))
+* centralize authenticated frontend state ([3029ecd](https://github.com/infinityidk/CourSys/commit/3029ecdc5aa5ebdedd9da067037a8428f271f58e))
+* harden TIS data handling ([8439222](https://github.com/infinityidk/CourSys/commit/843922272d299e5f400677493c43c3aff47791fc))
+* preserve planner search correctness ([85e8374](https://github.com/infinityidk/CourSys/commit/85e83741c575ca63dd44b20ae98eedd0c20a3fea))
+* refresh dependencies by resource identity ([dc5bdb7](https://github.com/infinityidk/CourSys/commit/dc5bdb724232516383e83aef38a1ccd0f344031a))
+* secure local session boundaries ([faa1dfe](https://github.com/infinityidk/CourSys/commit/faa1dfef71c10ec99d4c1fcc53cd7bf3b16a9586))
+* verify origin on enrollment mutations ([04d0ea4](https://github.com/infinityidk/CourSys/commit/04d0ea4895e88f627ccaabd256b6373db710a848))
+
+
+### Dependencies
+
+* **backend:** update dependencies ([bf7dd78](https://github.com/infinityidk/CourSys/commit/bf7dd7815a7f30af0c06ac1495ebd6d88b9bb80d))
+* **frontend:** update dependencies ([e5f5d70](https://github.com/infinityidk/CourSys/commit/e5f5d7000e0961033359a3a08d1c75e66da528e8))
+* update wayland XML parser ([3641151](https://github.com/infinityidk/CourSys/commit/3641151ff1f1781ddf00bd65b929c7fef732f758))
+
 ## [1.2.1](https://github.com/infinityidk/CourSys/compare/v1.2.0...v1.2.1) (2026-06-27)
 
 
