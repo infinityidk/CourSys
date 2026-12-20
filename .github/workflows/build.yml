@@ -2,6 +2,8 @@ name: Desktop builds
 
 on:
   workflow_call:
+    inputs:
+      ref: { type: string }
 
 permissions:
   contents: read
@@ -29,7 +31,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -41,7 +45,9 @@ jobs:
         with:
           shared-key: release-${{ matrix.target }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with: { name: frontend-dist, path: frontend/dist }
+        with:
+          name: frontend-dist-${{ inputs.ref || github.sha }}
+          path: frontend/dist
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Stage the standalone executable
         shell: bash

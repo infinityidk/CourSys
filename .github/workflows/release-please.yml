@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
 
+concurrency: release-please-main
+
 permissions:
   contents: read
 
@@ -20,22 +22,68 @@ jobs:
       issues: write
       pull-requests: write
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      version: ${{ steps.release.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
+      tag: ${{ steps.plan.outputs.tag }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose a release PR or an unfinished draft
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          [[ "$head" == "$GITHUB_SHA" ]] || exit 0
+
+          tag=v$(jq -er '.["."]' .release-please-manifest.json)
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "mode=pr" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # A draft has no Git tag yet. Pin retries to the version change on main.
+          sha=$(git log --first-parent -1 --format=%H -- .release-please-manifest.json)
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          draft=$(jq -c --arg tag "$tag" '.[] | select(.tag_name == $tag)' <<< "$releases")
+          if [[ -z "$draft" ]]; then
+            echo "mode=draft" >> "$GITHUB_OUTPUT"
+          else
+            jq -es --arg sha "$sha" 'length == 1 and .[0].draft and .[0].target_commitish == $sha' <<< "$draft"
+            if jq -e '[.assets[] | select(.state == "uploaded" and .size > 0) | .name]
+                | sort == ($ARGS.positional | sort)' --args \
+                CourSys-"${tag#v}"-{linux-x86_64,windows-x86_64.exe,macos-arm64,macos-x86_64} <<< "$draft"; then
+              exit 0
+            fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5
-        id: release
+        if: steps.plan.outputs.mode != ''
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          skip-github-release: ${{ steps.plan.outputs.mode == 'pr' }}
+          skip-github-pull-request: ${{ steps.plan.outputs.mode == 'draft' }}
+
+  verify-draft:
+    needs: release-please
+    if: needs.release-please.outputs.sha != '' && needs.release-please.outputs.sha != github.sha
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.release-please.outputs.sha }}
 
   build:
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    needs: [release-please, verify-draft]
+    if: ${{ !cancelled() && !failure() && needs.release-please.outputs.sha != '' }}
     uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.release-please.outputs.sha }}
 
-  publish:
+  draft:
     needs: [release-please, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -45,13 +93,22 @@ jobs:
           pattern: CourSys-*
           path: artifacts
           merge-multiple: true
-      - name: Publish the draft with all four executables
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
-        with:
-          tag_name: ${{ needs.release-please.outputs.tag_name }}
-          fail_on_unmatched_files: true
-          files: |
-            artifacts/CourSys-${{ needs.release-please.outputs.version }}-linux-x86_64
-            artifacts/CourSys-${{ needs.release-please.outputs.version }}-windows-x86_64.exe
-            artifacts/CourSys-${{ needs.release-please.outputs.version }}-macos-arm64
-            artifacts/CourSys-${{ needs.release-please.outputs.version }}-macos-x86_64
+      - name: Upload and verify four executables for ${{ needs.release-please.outputs.tag }} at ${{ needs.release-please.outputs.sha }}
+        working-directory: artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+          SHA: ${{ needs.release-please.outputs.sha }}
+        run: |
+          files=(CourSys-"${TAG#v}"-{linux-x86_64,windows-x86_64.exe,macos-arm64,macos-x86_64})
+          for file in "${files[@]}"; do test -s "$file"; done
+          gh release view "$TAG" --json isDraft,targetCommitish |
+            jq -e --arg sha "$SHA" '.isDraft and .targetCommitish == $sha'
+          gh release upload "$TAG" "${files[@]}" --clobber
+          gh release view "$TAG" --json isDraft,targetCommitish,assets |
+            jq -er --arg sha "$SHA" 'select(.isDraft and .targetCommitish == $sha)
+              | .assets[] | select(.state == "uploaded")
+              | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort > "$RUNNER_TEMP/assets"
+          sha256sum "${files[@]}" | sort | diff -u "$RUNNER_TEMP/assets" -
