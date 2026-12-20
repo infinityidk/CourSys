@@ -16,20 +16,20 @@ base64 = "0.23.1"
 bytes = "1.12.1"
 chrono = "0.4.45"
 dashmap = "6.2.1"
-dirs = "6.0.0"
+dirs = "7.0.0"
 docboss-doc = "0.3.0"
 docboss-output = { version = "0.3.0", default-features = false }
 futures = "0.3.33"
-itertools = "0.15.0"
+itertools = "0.16.0"
 mime_guess = "2.0.5"
 regex = "1.13.1"
 reqwest = { version = "0.13.4", features = ["json", "cookies", "query", "form", "stream"] }
-rfd = "0.17.2"
+rfd = "0.18.0"
 rust-embed = "8.12.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = "0.11.0"
-tao = "0.36.0"
+tao = "0.37.3"
 tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "net", "time", "sync", "fs"] }
 tower-http = { version = "0.7.0", features = ["compression-gzip", "timeout"] }
 tracing = "0.1.44"
@@ -37,7 +37,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 ts-rs = { version = "12.0.1", default-features = false }
 uuid = { version = "1.24.0", features = ["v4"] }
 webbrowser = "1.2.4"
-wry = "0.56.0"
+wry = "0.57.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18.2"
