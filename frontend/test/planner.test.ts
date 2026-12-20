@@ -5,7 +5,9 @@ import {
 } from '../src/planner.ts'
 import { createMask, getBitIndex, hasConflict } from '../src/utils/bitwise.ts'
 import { weekLayout } from '../src/utils/week.ts'
-import { current, courses, exampleSchedule, future } from './fixtures.mjs'
+import { courses, exampleSchedule } from './fixtures.ts'
+
+const current = '2026-20271', future = '2026-20272'
 
 const example = (i: number, g = 0) => {
   const c = courses[i]

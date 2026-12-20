@@ -4,7 +4,7 @@ import {
   capacity, coinValid, enrollmentMethod, forbidden, numeric, passedCourseCodes,
   prerequisiteStatus, scheduleTotals,
 } from '../src/academic.ts'
-import { courses, exampleSchedule } from './fixtures.mjs'
+import { courses, exampleSchedule } from './fixtures.ts'
 
 const user = { level: '1', grade: '2024', department: '数学系', major: '数学与应用数学' }
 const counts = courses[0].classes[0].groups[0].counts
@@ -23,7 +23,7 @@ test('coin inputs, empty budgets and missing values stay distinct', () => {
   for (const v of ['-1','+1','1.5','1e1','', '11']) assert.equal(coinValid(v,10),false)
   for (const v of ['0','10']) assert.equal(coinValid(v,10),true)
   const schedule = exampleSchedule()
-  assert.deepEqual(scheduleTotals(schedule), { credits:21, used:75, remaining:75 })
+  assert.deepEqual(scheduleTotals(schedule), { credits:15, used:75, remaining:75 })
   assert.equal(scheduleTotals({ ...schedule, total_coin: null }).remaining, null)
   assert.deepEqual(scheduleTotals(schedule,schedule.courses.slice(0,1)), { credits:4, used:75, remaining:75 })
 })

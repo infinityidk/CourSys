@@ -66,9 +66,6 @@ importers:
       globals:
         specifier: ^17.9.0
         version: 17.9.0
-      playwright-core:
-        specifier: ^1.66.1
-        version: 1.66.1
       typescript:
         specifier: npm:@typescript/typescript6@~6.0.2
         version: '@typescript/typescript6@6.0.2'
@@ -1052,11 +1049,6 @@ packages:
 
   pinyin-pro@3.28.2:
     resolution: {integrity: sha512-jV38yxXHLfidirMC4hrXasLDozLCSq/4DfX88GnHcSEJ2+GpSedG6I9VOiEXJu6iQ5dbJC/RjmzyMuS5h/wH5A==}
-
-  playwright-core@1.66.1:
-    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
-    engines: {node: '>=20'}
-    hasBin: true
 
   postcss@8.5.35:
     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
@@ -2074,8 +2066,6 @@ snapshots:
   picomatch@4.0.5: {}
 
   pinyin-pro@3.28.2: {}
-
-  playwright-core@1.66.1: {}
 
   postcss@8.5.35:
     dependencies:

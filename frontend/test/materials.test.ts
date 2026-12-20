@@ -5,14 +5,20 @@ import { documentFormat } from '../src/documents.ts'
 import { marked, names, indexMarks, skipOption, teachersOf } from '../src/marks.ts'
 import { cartOption } from '../src/planner.ts'
 import { filterCatalog } from '../src/catalog.ts'
-import { courses } from './fixtures.mjs'
-import { docxFixture, pdfFixture, docFixture } from './syllabus.mjs'
+import { courses } from './fixtures.ts'
+
+function docxFixture() {
+  return Buffer.from(zipSync({
+    '[Content_Types].xml': strToU8('<Types/>'),
+    'word/document.xml': strToU8('<w:document/>'),
+  }))
+}
 
 test('syllabus type uses content, including the Word package structure', () => {
-  assert.equal(documentFormat(pdfFixture()),'pdf')
+  assert.equal(documentFormat(Buffer.from('%PDF-1.4')),'pdf')
   assert.equal(documentFormat(Buffer.from('\ufeff\n%PDF-1.7')),'pdf')
   assert.equal(documentFormat(docxFixture()),'docx')
-  assert.equal(documentFormat(docFixture),'doc')
+  assert.equal(documentFormat(Buffer.from('d0cf11e0a1b11ae1', 'hex')),'doc')
   for (const other of [Buffer.from(''), Buffer.from('PK'), Buffer.from('<html>'),
     zipSync({'[Content_Types].xml':strToU8('x'), 'xl/workbook.xml':strToU8('x')}),
     zipSync({'word/document.xml':strToU8('x')})]) assert.equal(documentFormat(other), 'bin')

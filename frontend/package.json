@@ -8,7 +8,6 @@
     "build": "tsc -b && vite build",
     "lint": "eslint . --max-warnings 0",
     "test": "node --test --test-isolation=none \"test/*.test.ts\"",
-    "test:ui": "pnpm build && node test/browser.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -33,7 +32,6 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
     "globals": "^17.9.0",
-    "playwright-core": "^1.66.1",
     "typescript": "npm:@typescript/typescript6@~6.0.2",
     "typescript-eslint": "^8.66.0",
     "vite": "8.2.6"

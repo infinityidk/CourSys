@@ -3,10 +3,8 @@ import test from 'node:test'
 import { filterCatalog, filterChoices, toggleFilter, type Filters, type SearchContext } from '../src/catalog.ts'
 import { pinyinMatcher } from '../src/pinyin.ts'
 import { createMask } from '../src/utils/bitwise.ts'
-import type { Course } from '../src/bindings/Course'
-import { courses as source } from './fixtures.mjs'
+import { courses } from './fixtures.ts'
 
-const courses: Course[] = source
 const user = { level: '1', grade: '2024', department: '数学系', major: null }
 const first = courses[0]
 const intro = first.classes[0]
