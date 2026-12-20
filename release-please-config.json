@@ -2,6 +2,7 @@
   "packages": {
     ".": {
       "release-type": "simple",
+      "draft": true,
       "changelog-sections": [
         {
           "type": "feat",
@@ -64,6 +65,11 @@
           "type": "toml",
           "path": "backend/Cargo.toml",
           "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'backend' && !@.source)].version"
         },
         {
           "type": "json",
