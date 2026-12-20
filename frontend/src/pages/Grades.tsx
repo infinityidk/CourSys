@@ -1,105 +1,157 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useStore } from '../store'
-import { formatSemester, NATURE_COLORS } from '../utils/format'
-import { gradesQueryOptions } from '../gradesQuery'
+import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react'
+import { gradesQuery } from '../api'
+import { numeric } from '../academic'
+import type { GradeResponse } from '../bindings/GradeResponse'
+import type { GradesResponse } from '../bindings/GradesResponse'
+import { Dialog, Empty, ErrorNotice, Loading, Refresh, SearchBox } from '../ui'
+import { formatSemester } from '../utils/format'
+import './grades.css'
 
-const COLORS: Record<string, string> = {
-  "A+": "text-emerald-500", "A": "text-emerald-400", "A-": "text-emerald-300",
-  "B+": "text-blue-500", "B": "text-blue-400", "B-": "text-blue-300",
-  "C+": "text-amber-500", "C": "text-amber-400", "C-": "text-amber-300",
-  "D+": "text-orange-500", "D": "text-orange-400", "D-": "text-orange-300",
-  "F": "text-red-500", "P": "text-zinc-400"
+const gpa = (value: number | null) => value?.toFixed(2) ?? '—'
+const termName = (code: string) => formatSemester(code).replace('学期', '').replaceAll(' ', '')
+const rank = (g: GradeResponse) => g.ranking ? g.ranking + (g.students ? ' / ' + g.students : '') : '—'
+
+function Trend({ data, selected, select }: {
+  data: GradesResponse, selected: string, select: (term: string) => void
+}) {
+  const terms = new Map(data.grades.map(g => [termName(g.semester), g.semester]))
+  const order = (term: string) => Number(term.slice(0,4)) * 3 + '春夏秋'.indexOf(term[4])
+  const points = data.years.flatMap(y => y.seasons)
+    .sort((a, b) => order(a.season_name) - order(b.season_name))
+  const values = points.flatMap(p => p.season_gpa ?? [])
+  if (!values.length) return null
+  const min = Math.min(...values)
+  const span = Math.max(.25, Math.max(...values) - min)
+  const x = (i: number) => (i + .5) * 100 / points.length
+  const y = (n: number) => 67 - (n - min) / span * 40
+  return <div className="trend-scroll">
+    <div className="grade-trend" style={{ minWidth: points.length * 80 }} role="group" aria-label="各学期绩点">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        {points.map(({ season_gpa: v }, i) => {
+          const prev = points[i - 1]?.season_gpa
+          return v != null && prev != null &&
+            <line key={i} x1={x(i - 1)} y1={y(prev)} x2={x(i)} y2={y(v)} vectorEffect="non-scaling-stroke" />
+        })}
+      </svg>
+      {points.map(({ season_name: name, season_gpa: value }, i) => {
+        const term = terms.get(name)
+        return <button key={i} disabled={!term} aria-pressed={term === selected} onClick={() => select(term === selected ? '' : term!)}>
+          <span style={{top: (value == null ? 47 : y(value)) + '%'}}>{gpa(value)}{value != null && <i />}</span>
+          <small>{name}</small>
+        </button>
+      })}
+    </div>
+  </div>
 }
 
-export default function Grades() {
-  const { user } = useStore()
-  const { data, isLoading } = useQuery(gradesQueryOptions(user?.level))
+function Summary({ data, selected, select }: {
+  data: GradesResponse, selected: string, select: (term: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  if (!data.summary_available) return <p className="muted">绩点暂不可用</p>
+  if (data.gpa == null && !data.ranking && !data.years.length) return null
+  return <div className="panel grade-summary">
+    <div className="grade-key">
+      <dl>
+        <div><dt>平均绩点</dt><dd>{gpa(data.gpa)}</dd></div>
+        <div><dt>排名</dt><dd>{data.ranking || '—'}</dd></div>
+      </dl>
+      {data.years.length > 0 && <button className="link" onClick={() => setOpen(true)}>历年绩点<ChevronRight /></button>}
+    </div>
+    <Trend data={data} selected={selected} select={select} />
+    {open && <Dialog title="历年绩点" size="medium" onClose={() => setOpen(false)}>
+      <table className="year-table">
+        <thead><tr><th>学年</th><th>秋季</th><th>春季</th><th>夏季</th><th>学年绩点</th></tr></thead>
+        <tbody>{data.years.map(y => <tr key={y.year}>
+          <th>{y.year}</th>
+          {['秋','春','夏'].map(s => <td key={s}>{gpa(y.seasons.find(t => t.season_name.includes(s))?.season_gpa ?? null)}</td>)}
+          <td><strong>{gpa(y.year_gpa)}</strong></td>
+        </tr>)}</tbody>
+      </table>
+    </Dialog>}
+  </div>
+}
 
-  if (isLoading) return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 animate-pulse">
-      {[1, 2, 3, 4, 5, 6, 7, 8].map(i => (
-        <div key={i} className="h-[244px] bg-zinc-900/50 rounded-[2rem] border border-zinc-900" />
-      ))}
-    </div>
-  )
-  if (!data) return null
-  return (
-    <div className="h-full overflow-y-auto custom-scrollbar pr-1">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pb-20 items-stretch">
-        {data.gpa > 0 && (
-          <div className="bg-zinc-950 border-2 border-zinc-900 rounded-3xl p-6 flex flex-col md:grid md:grid-cols-3 gap-6 col-span-1 md:col-span-2 hover:border-zinc-800 transition-colors shadow-lg">
-            <div className="flex flex-col justify-center gap-6 shrink-0 py-1 md:border-r md:border-zinc-900 md:pr-6">
-              <div className="space-y-2">
-                <span className="text-[9px] font-black text-zinc-600 uppercase tracking-widest">总绩点</span>
-                <div className="text-5xl font-black text-yellow-500 tracking-tighter italic leading-none">{data.gpa.toFixed(2)}</div>
-              </div>
-              <div className="space-y-1">
-                <span className="text-[9px] font-black text-zinc-600 uppercase tracking-widest">总排名</span>
-                <div className="text-5xl font-black text-cyan-500 tracking-tighter italic leading-none">{data.ranking}</div>
-              </div>
-            </div>
-            <div className="md:col-span-2 flex flex-col gap-2.5 min-w-0">
-              {data.years.map(y => (
-                <div key={y.year} className="flex flex-row items-center justify-between gap-3 px-3 py-2 bg-zinc-900/20 border border-zinc-900 rounded-2xl hover:border-zinc-800 transition-colors h-[42px]">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-[11px] font-black text-white whitespace-nowrap">{y.year}</span>
-                    <span className="px-2.5 py-0.5 bg-yellow-950/40 border border-yellow-900/30 rounded-lg text-[9px] font-mono font-bold text-yellow-400 shrink-0">{y.year_gpa.toFixed(2)}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {y.seasons.map(s => {
-                      const isAva = s.season_gpa > 0
-                      return (
-                        <div key={s.season_name} className={`px-2.5 py-1 border text-[10px] font-mono rounded-lg flex items-center gap-1.5 transition-colors ${isAva ? "bg-zinc-950 border-zinc-800 text-zinc-300" : "bg-transparent border-zinc-900/30 text-zinc-600 select-none"}`}>
-                          <span className="font-bold text-[8px] text-zinc-500">{s.season_name}</span>
-                          <span className="font-black">{isAva ? s.season_gpa.toFixed(2) : '—'}</span>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-        {data.grades.map((d, i) => (
-          <div key={`${d.code}-${i}`} className="bg-zinc-950 border-2 border-zinc-900 rounded-3xl p-6 flex flex-col justify-between hover:border-zinc-700 transition-colors shadow-lg">
-            <div className="space-y-4">
-              <div className="flex justify-between items-start">
-                <span className="px-3 py-1 bg-zinc-900 text-blue-500 border border-zinc-800 text-[10px] font-black rounded-full uppercase tracking-widest font-mono">
-                  {d.code}
-                </span>
-                <span className="px-2 py-1 bg-zinc-900 text-zinc-500 text-[9px] font-bold rounded-full border border-zinc-800 font-mono">
-                  {formatSemester(d.semester)}
-                </span>
-              </div>
-              <h3 className="text-lg font-black text-white leading-snug">{d.name}</h3>
-              <div className="flex flex-wrap gap-2 items-center text-[9px]">
-                <span className="px-2 py-0.5 bg-zinc-800 text-zinc-400 rounded uppercase font-bold">{d.category}</span>
-                {d.nature && <span className={`px-2 py-0.5 ${NATURE_COLORS[d.nature] || "bg-blue-900/30 text-blue-400"} rounded font-bold`}>{d.nature}</span>}
-                <span className="px-2 py-0.5 bg-zinc-900 text-zinc-500 rounded font-mono truncate max-w-[120px]">{d.department}</span>
-              </div>
-            </div>
-            <div className="mt-6 pt-4 border-t border-zinc-900 space-y-3">
-              <div className="flex justify-between items-end">
-                <div className="space-y-1">
-                  <div className={`text-4xl font-black italic tracking-tighter ${COLORS[d.grade] || "text-zinc-200"}`}>{d.grade}</div>
-                  <div className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">得分: {d.score}</div>
-                </div>
-                <div className="text-right">
-                  <span className="text-xl font-bold text-white">{d.credits}</span>
-                  <p className="text-[9px] text-zinc-600 font-black uppercase tracking-widest mt-0.5">学分</p>
-                </div>
-              </div>
-              {(d.ranking || d.students) && (
-                <div className="flex gap-3 text-[9px] font-mono text-zinc-500 pt-1">
-                  {d.ranking && <span>班级排名: <span className="text-zinc-300">{d.ranking}</span></span>}
-                  {d.students && <span>修读人数: <span className="text-zinc-300">{d.students}</span></span>}
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
+function GradeDetails({ grade: g, onClose }: { grade: GradeResponse, onClose: () => void }) {
+  return <Dialog title={g.name} onClose={onClose}>
+    <p className="course-meta"><span>{g.code}</span><span>{formatSemester(g.semester)}</span></p>
+    <dl className="facts">
+      {[['开课院系', g.department], ['类别', g.category], ['性质', g.nature], ['学分', g.credits],
+        ['等级', g.grade], ['分数', g.score], ['班级排名', g.ranking], ['修读人数', g.students]].map(([name, value]) =>
+        <div key={name}><dt>{name}</dt><dd>{value ?? '—'}</dd></div>)}
+    </dl>
+  </Dialog>
+}
+
+type SortKey = 'semester' | 'credits' | 'score' | 'ranking'
+const sortLabels = { semester: '学期', credits: '学分', score: '分数', ranking: '班级排名' }
+
+function Transcript({ data, refresh }: { data: GradesResponse, refresh: React.ReactNode }) {
+  const [search, setSearch] = useState('')
+  const [term, setTerm] = useState('')
+  const [sort, setSort] = useState<{ key: SortKey, asc: boolean }>({ key: 'semester', asc: false })
+  const [detail, setDetail] = useState<GradeResponse>()
+  const semesters = Array.from(new Set(data.grades.map(g => g.semester))).sort().reverse()
+  const selected = semesters.includes(term) ? term : ''
+  const keyword = search.trim().toLowerCase()
+  const rows = data.grades.filter(g => (!selected || g.semester === selected) &&
+    (g.name + ' ' + g.code).toLowerCase().includes(keyword)).sort((a,b) => {
+      const { key, asc } = sort
+      const direction = asc ? 1 : -1
+      if (key === 'semester') return direction * a.semester.localeCompare(b.semester)
+      const x = numeric(String(a[key] ?? ''))
+      const y = numeric(String(b[key] ?? ''))
+      if (x == null || y == null) return Number(x == null) - Number(y == null)
+      return direction * (x-y)
+    })
+  function header(key: SortKey) {
+    const selected = sort.key === key
+    return <button onClick={() => setSort({key, asc: selected ? !sort.asc : key === 'ranking'})}
+      aria-label={sortLabels[key] + '排序'} title={'按' + sortLabels[key] + '排序'}>
+      {sortLabels[key]}{selected && (sort.asc ? <ArrowUp /> : <ArrowDown />)}
+    </button>
+  }
+  return <>
+    <Summary data={data} selected={selected} select={setTerm} />
+    {data.grades.length === 0 ? <Empty title="暂无成绩">{refresh}</Empty> : <>
+      <div className="toolbar grade-filters">
+        <select aria-label="成绩学期" value={selected} onChange={e => setTerm(e.target.value)}>
+          <option value="">全部学期</option>
+          {semesters.map(s => <option key={s} value={s}>{formatSemester(s)}</option>)}
+        </select>
+        <SearchBox placeholder="课程名或课程号" value={search} onChange={setSearch} />
+        <span className="muted push">{rows.length} 门课</span>{refresh}
       </div>
-    </div>
-  )
+      {!rows.length ? <Empty title="没有匹配的课程" /> : <div className="panel grade-list">
+        <div className="grade-row grade-head">
+          <span>课程号</span><span>课程名称</span>{header('semester')}{header('credits')}{header('score')}<span>等级</span>{header('ranking')}
+        </div>
+        {rows.map((g,i) => {
+          const score = numeric(g.score)
+          return <button key={i} className="grade-row" onClick={() => setDetail(g)}>
+            <span className="grade-code">{g.code}</span><span>{g.name}</span>
+            <span>{termName(g.semester)}</span><span>{g.credits}</span>
+            <span className="grade-score">{g.score || '—'}
+              {score != null && score <= 100 && <span className="bar"><i style={{width: score + '%'}} /></span>}
+            </span>
+            <strong className={g.grade === 'F' ? 'error-text' : ''}>{g.grade || '—'}</strong>
+            <span>{rank(g)}</span><ChevronRight />
+          </button>
+        })}
+      </div>}
+      {detail && <GradeDetails grade={detail} onClose={() => setDetail(undefined)} />}
+    </>}
+  </>
+}
+
+export default function Grades({level}: {level: string}) {
+  const query = useQuery(gradesQuery(level))
+  return <div className="stack">
+    <h1 className="sr-only">成绩单</h1>
+    {query.isPending && <Loading label="正在获取成绩" />}
+    {query.isError && <ErrorNotice error={query.error} retry={query.refetch} />}
+    {query.data && <Transcript data={query.data} refresh={<Refresh busy={query.isFetching} onClick={query.refetch} />} />}
+  </div>
 }

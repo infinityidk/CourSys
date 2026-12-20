@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 #[derive(Debug, Deserialize)]
-pub struct CatalogRequest {
+pub struct SemesterRequest {
     pub semester: String,
 }
 
@@ -14,7 +14,7 @@ pub struct RawCatalogPage {
 
 #[derive(Debug, Deserialize)]
 pub struct RawCatalogList {
-    pub pages: i64,
+    pub pages: usize,
     pub list: Vec<RawCourse>,
 }
 
@@ -52,22 +52,37 @@ pub struct RawCourse {
     pub info: Option<String>,
     #[serde(rename = "id")]
     pub id: String,
-    #[serde(rename = "bksyxrlrs")]
-    pub undergraduate_number: String,
-    #[serde(rename = "yjsyxrlrs")]
-    pub graduate_number: String,
-    #[serde(rename = "nansyxrlrs")]
-    pub male_number: String,
-    #[serde(rename = "nvsyxrlrs")]
-    pub female_number: String,
-    #[serde(rename = "bksrl")]
-    pub undergraduate_capacity: Option<String>,
-    #[serde(rename = "yjsrl")]
-    pub graduate_capacity: Option<String>,
-    #[serde(rename = "jszws")]
-    pub seats: Option<String>,
+    #[serde(flatten)]
+    pub counts: EnrollmentCounts,
     #[serde(rename = "bz")]
     pub note: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../frontend/src/bindings/EnrollmentCounts.ts")]
+pub struct EnrollmentCounts {
+    #[serde(rename(deserialize = "bksyxrs"))]
+    pub undergraduate_number: Option<String>,
+    #[serde(rename(deserialize = "bksyxrlrs"))]
+    pub undergraduate_capacity_number: Option<String>,
+    #[serde(rename(deserialize = "yjsyxrs"))]
+    pub graduate_number: Option<String>,
+    #[serde(rename(deserialize = "yjsyxrlrs"))]
+    pub graduate_capacity_number: Option<String>,
+    #[serde(rename(deserialize = "nansyxrs"))]
+    pub male_number: Option<String>,
+    #[serde(rename(deserialize = "nansyxrlrs"))]
+    pub male_capacity_number: Option<String>,
+    #[serde(rename(deserialize = "nvsyxrs"))]
+    pub female_number: Option<String>,
+    #[serde(rename(deserialize = "nvsyxrlrs"))]
+    pub female_capacity_number: Option<String>,
+    #[serde(rename(deserialize = "bksrl"))]
+    pub undergraduate_capacity: Option<String>,
+    #[serde(rename(deserialize = "yjsrl"))]
+    pub graduate_capacity: Option<String>,
+    #[serde(rename(deserialize = "jszws"))]
+    pub seats: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -86,6 +101,8 @@ pub struct Node {
     pub group_code: String,
     #[serde(rename = "yqzkzs")]
     pub relation: Option<String>,
+    #[serde(rename = "sffkz")]
+    pub parent: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq, Hash)]
@@ -103,19 +120,14 @@ pub struct Group {
     pub id: String,
     pub seq: String,
     pub teacher: Option<String>,
-    pub undergraduate_number: String,
-    pub graduate_number: String,
-    pub male_number: String,
-    pub female_number: String,
-    pub undergraduate_capacity: Option<String>,
-    pub graduate_capacity: Option<String>,
-    pub seats: Option<String>,
+    pub counts: EnrollmentCounts,
     pub slots: Vec<Slot>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../frontend/src/bindings/Class.ts")]
 pub struct Class {
+    pub department: String,
     pub seq: String,
     pub teacher: Option<String>,
     pub language: Option<String>,
@@ -145,5 +157,18 @@ pub struct Course {
     pub department: String,
     pub dependencies: Option<Vec<Vec<Dependency>>>,
     pub classes: Vec<Class>,
+    pub id: String,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "../../frontend/src/bindings/CatalogResponse.ts")]
+pub struct CatalogResponse {
+    pub courses: Vec<Course>,
+    pub omitted: usize,
+}
+
+#[derive(Deserialize)]
+pub struct DependencyRequest {
+    pub semester: String,
     pub id: String,
 }

@@ -1,0 +1,51 @@
+.grade-summary { display: flex; align-items: center; padding: 6px 12px 14px; gap: 26px; }
+.grade-key { flex: none; padding-right: 18px; }
+.grade-key dl { display: flex; gap: 40px; margin-bottom: 10px; }
+.grade-key dt { font-size: 13px; color: var(--muted); }
+.grade-key dd { font-size: 26px; font-weight: 600; }
+.grade-key dl div:first-child dd { color: var(--primary); }
+.trend-scroll { flex: 1; border-left: 1px solid var(--line); overflow-x: auto; }
+.grade-trend { display: flex; position: relative; height: 110px; }
+.grade-trend svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--primary); stroke-width: 2; pointer-events: none; }
+.grade-trend button { flex: 1; min-width: 0; position: relative; border-radius: 9px; }
+.grade-trend button:not(:disabled):hover, .grade-trend button[aria-pressed=true] { background-color: color-mix(in srgb,var(--primary) 7%,transparent); }
+.grade-trend button:focus-visible { outline: none; }
+.grade-trend button:focus-visible i { box-shadow: 0 0 0 4px var(--accent); }
+.grade-trend button:focus-visible small { color: var(--primary); font-weight: 600; }
+.grade-trend button:disabled { cursor: default; opacity: 1; color: var(--muted); }
+.grade-trend button span { position: absolute; left: 50%; transform: translate(-50%, -100%); padding-bottom: 8px; font-size: 13px; font-weight: 600; }
+.grade-trend button i { position: absolute; left: 50%; bottom: 0; transform: translate(-50%,50%); width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--primary); background: var(--panel); }
+.grade-trend button[aria-pressed=true] i { background: var(--primary); }
+.grade-trend button small { position: absolute; text-align: center; inset: auto 0 2px; color: var(--muted); }
+.grade-trend button[aria-pressed=true] small { color: var(--primary); font-weight: 600; }
+.year-table { width: 100%; border-collapse: collapse; text-align: right; }
+.year-table th:first-child { text-align: left; }
+.year-table th { color: var(--muted); font-weight: 500; }
+.year-table td, .year-table th { border-bottom: 1px solid var(--line); padding: 12px; }
+.grade-filters .search-box { max-width: 320px; }
+.grade-list { overflow: clip; }
+.grade-row {
+  width: 100%; display: grid; grid-template-columns: 90px 2fr 1fr .55fr 1fr .55fr 1fr 18px;
+  align-items: center; gap: 12px; min-height: 50px; padding: 8px 14px; text-align: left;
+}
+.grade-row + .grade-row { border-bottom: 1px solid var(--line); }
+.grade-row > svg, .grade-code { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.grade-row > svg.lucide { width: 15px; }
+button.grade-row:hover { background: var(--inset); }
+button.grade-row:focus-visible { outline: none; background: var(--accent); }
+button.grade-row:focus-visible > span:nth-child(2) { color: var(--primary); }
+.grade-head {
+  background: var(--inset); border-radius: 7px; color: var(--muted);
+  font-size: 13px; min-height: 39px; position: sticky; top: var(--header); z-index: 1;
+}
+.grade-head button { display: flex; align-items: center; gap: 4px; }
+.grade-head button:hover { color: var(--primary); }
+.grade-head svg.lucide { width: 14px; height: 14px; }
+.grade-score { display: grid; grid-template-columns: 28px 1fr; align-items: center; gap: 6px; }
+.grade-score .bar { height: 4px; width: min(90%,82px); }
+@media (max-width: 980px) {
+  .grade-summary { padding-inline: 8px; gap: 8px; }
+  .grade-key dl { gap: 22px; }
+  .grade-key dd { font-size: 22px; }
+  .grade-row { padding-inline: 12px; gap: 9px; grid-template-columns: 70px 2fr .9fr .55fr 1fr .45fr .95fr 16px; }
+}

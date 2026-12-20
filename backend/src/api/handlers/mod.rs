@@ -1,13 +1,9 @@
 pub mod catalog;
+pub mod enrollment;
 pub mod export;
-pub mod grade;
 pub mod login;
+pub mod marks;
 pub mod meta;
-pub mod modify;
-pub mod online;
-pub mod quit;
 pub mod schedule;
-pub mod select;
 pub mod syllabus;
-pub mod update;
 pub mod user;

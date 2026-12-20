@@ -1,56 +1,42 @@
-import { useRef } from 'react'
-import { formatSemester, isValidSemester } from './utils/format'
+import { useState } from 'react'
+import { Dialog } from './ui'
+import { formatSemester, parseSemester, semesterCode } from './utils/format'
 
-type SemesterSelectorProps = {
-  id: string
-  value: string
-  suggestions: string[]
-  onSelect: (semester: string) => boolean
+export interface TermProps {
+  semester: string
+  semesters: string[]
+  onSemester: (s: string) => void
 }
 
-export default function SemesterSelector({ id, value, suggestions, onSelect }: SemesterSelectorProps) {
-  const inputRef = useRef<HTMLInputElement>(null)
-  const listId = `${id}-suggestions`
-
-  return (
-    <form
-      className="flex items-center gap-2"
-      onSubmit={event => {
-        event.preventDefault()
-        const input = inputRef.current
-        if (!input) return
-        const semester = input.value.trim()
-        if (!isValidSemester(semester)) {
-          input.setCustomValidity('请输入连续学年的学期代码，例如 2026-20271；学期仅可为 1、2 或 3。')
-          input.reportValidity()
-          return
-        }
-        input.setCustomValidity('')
-        if (semester !== value && !onSelect(semester)) input.value = value
-      }}
-    >
-      <input
-        key={value}
-        ref={inputRef}
-        defaultValue={value}
-        list={listId}
-        required
-        aria-label="学期代码"
-        title={value && isValidSemester(value) ? formatSemester(value) : '学期代码'}
-        onInput={event => event.currentTarget.setCustomValidity('')}
-        className="w-36 bg-zinc-900 border border-zinc-800 rounded-2xl px-4 py-3 text-xs font-black text-white hover:text-zinc-300 outline-none focus:border-blue-500 transition-all"
-      />
-      <datalist id={listId}>
-        {suggestions.map(semester => (
-          <option key={semester} value={semester}>{formatSemester(semester)}</option>
-        ))}
-      </datalist>
-      <button
-        type="submit"
-        className="px-3 py-3 rounded-2xl bg-zinc-900 border border-zinc-800 text-[10px] font-black text-zinc-400 hover:text-white hover:border-zinc-600 transition-all"
-      >
-        应用
-      </button>
-    </form>
-  )
+export default function SemesterSelector({ semester, semesters, onSemester }: TermProps) {
+  const [custom, setCustom] = useState(false)
+  const options = semesters.includes(semester) ? semesters : [semester, ...semesters]
+  const { startYear, endYear, term } = parseSemester(semester)
+  return <>
+    <select className="term-picker" aria-label="选择学期" value={semester} onChange={e => {
+      if (e.target.value === 'custom') setCustom(true)
+      else onSemester(e.target.value)
+    }}>
+      {options.map(s => <option key={s} value={s}>{formatSemester(s).replace('学期','')}</option>)}
+      <option value="custom">其他学期…</option>
+    </select>
+    {custom && <Dialog title="其他学期" hasCancel onClose={() => setCustom(false)}>
+      <form className="stack" onSubmit={e => {
+        e.preventDefault()
+        const fields = new FormData(e.currentTarget)
+        onSemester(semesterCode(Number(fields.get('year')), Number(fields.get('season'))))
+        setCustom(false)
+      }}>
+        <div className="row term-custom">
+          <label>年份<input type="number" name="year" required autoFocus min={1001} max={9998}
+            defaultValue={term === 1 ? startYear : endYear} /></label>
+          <label>学期<select name="season" defaultValue={term}>
+            <option value="2">春季</option><option value="3">夏季</option><option value="1">秋季</option>
+          </select></label>
+        </div>
+        <footer><button type="button" className="btn" onClick={() => setCustom(false)}>取消</button>
+          <button className="btn primary">切换学期</button></footer>
+      </form>
+    </Dialog>}
+  </>
 }

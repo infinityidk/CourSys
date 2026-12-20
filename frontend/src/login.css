@@ -1,0 +1,28 @@
+.login {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(300px, 1.15fr) minmax(380px, 1fr);
+  padding: 18px;
+}
+.campus {
+  background: #b6dce5 url('/campus-day.webp') 52% center / cover;
+  border-radius: 10px;
+}
+[data-theme="dark"] .campus {
+  background-color: #091937;
+  background-image: url('/campus-night.webp');
+}
+.login-panel { position: relative; display: grid; place-items: center; padding: 66px clamp(28px, 4vw, 72px); }
+.login-form { display: grid; width: min(100%, 350px); gap: 21px; }
+.login-form .brand { gap: 12px; font-size: 40px; line-height: 1.15; }
+.login-form .brand img { width: 41px; height: 41px; }
+.login-form p.muted { font-size: 15px; margin: 8px 0 12px; }
+.login-field { display: grid; gap: 7px; }
+.login-field .field { height: 46px; padding-inline: 13px; background: var(--bg); }
+.login-field .field input { font-size: 16px; }
+.login-submit.btn { height: 46px; margin-top: 7px; font-size: 16px; }
+.login-foot, .login-foot a { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.login-foot { position: absolute; bottom: 14px; width: min(78%, 350px); justify-content: space-between; }
+.login-foot svg.lucide { width: 14px; height: 14px; }
+.login-foot a:hover { color: var(--primary); }
+.login-panel .theme-switch { position: absolute; top: 8px; right: 8px; }

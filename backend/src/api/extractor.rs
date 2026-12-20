@@ -1,15 +1,12 @@
+use crate::state::{AppState, Session};
 use axum::{
     extract::FromRequestParts,
     http::{StatusCode, request::Parts},
 };
 use axum_extra::extract::cookie::CookieJar;
+use std::sync::Arc;
 
-use crate::{models::session::UserSession, state::AppState};
-
-pub struct AuthSession {
-    pub token: String,
-    pub session: UserSession,
-}
+pub struct AuthSession(pub Arc<Session>);
 
 impl FromRequestParts<AppState> for AuthSession {
     type Rejection = StatusCode;
@@ -18,72 +15,39 @@ impl FromRequestParts<AppState> for AuthSession {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let jar = CookieJar::from_headers(&parts.headers);
-        let token = jar
+        CookieJar::from_headers(&parts.headers)
             .get("token")
-            .map(|cookie| cookie.value().to_string())
-            .ok_or(StatusCode::UNAUTHORIZED)?;
-
-        let session = crate::services::session_manager::get_session(state, &token)
-            .map_err(|_| StatusCode::UNAUTHORIZED)?;
-
-        Ok(Self { token, session })
+            .and_then(|cookie| state.session(cookie.value()))
+            .map(Self)
+            .ok_or(StatusCode::UNAUTHORIZED)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::AuthSession;
-    use crate::{
-        models::session::UserSession, services::session_manager::create_session, state::AppState,
-    };
-    use axum::{
-        extract::FromRequestParts,
-        http::{Request, header},
-    };
-
-    fn state_with_session() -> (AppState, String) {
-        let state = AppState::new();
-        let token = create_session(
-            &state,
-            UserSession {
-                tis_cookie: "test-cookie".to_string(),
-                syllabus_token: "syllabus-token".to_string(),
-                last_active: 0,
-            },
-        );
-        (state, token)
-    }
+    use super::*;
+    use axum::http::{Request, header};
 
     #[tokio::test]
-    async fn rejects_main_session_tokens_in_query_parameters() {
-        let (state, token) = state_with_session();
-        let request = Request::builder()
+    async fn only_cookies_can_authenticate_desktop_requests() {
+        let state = AppState::default();
+        let token = state.sign_in(reqwest::Client::new(), "test".into());
+        let (mut parts, _) = Request::builder()
             .uri(format!("/api/catalog?token={token}"))
             .body(())
-            .unwrap();
-        let (mut parts, _) = request.into_parts();
-
+            .unwrap()
+            .into_parts();
         assert!(
             AuthSession::from_request_parts(&mut parts, &state)
                 .await
                 .is_err()
         );
-    }
-
-    #[tokio::test]
-    async fn accepts_main_session_tokens_from_cookies() {
-        let (state, token) = state_with_session();
-        let request = Request::builder()
-            .uri("/api/catalog")
-            .header(header::COOKIE, format!("token={token}"))
-            .body(())
-            .unwrap();
-        let (mut parts, _) = request.into_parts();
-
-        let auth = AuthSession::from_request_parts(&mut parts, &state)
+        parts
+            .headers
+            .insert(header::COOKIE, format!("token={token}").parse().unwrap());
+        let AuthSession(session) = AuthSession::from_request_parts(&mut parts, &state)
             .await
             .unwrap();
-        assert_eq!(auth.token, token);
+        assert_eq!(session.token, token);
     }
 }

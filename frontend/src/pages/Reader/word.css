@@ -1,0 +1,16 @@
+html { color-scheme: only light; scrollbar-width: thin; scrollbar-color: #aaa7 transparent; }
+body { margin: 0; font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; color: #161616; }
+.doc-paper { box-sizing: border-box; width: 794px; margin: 18px auto; padding: 54px 50px 68px; font-size: 15px; line-height: 1.65; }
+.doc-paper, body.docx-paper .docx-wrapper > section.docx { background: white; box-shadow: 0 1px 8px #0002; }
+.doc-paper :is(p,h1,h2,h3,h4) { margin-block: 0 5px; }
+.doc-paper table { width: 100%; border-collapse: collapse; }
+.doc-paper :is(th,td) { border: 1px solid #868686; padding: 6px 9px; vertical-align: top; overflow-wrap: anywhere; }
+.doc-paper tr > td:first-child:nth-last-child(3) { width: 9%; }
+.doc-paper tr > td:nth-child(2):nth-last-child(2) { width: 30%; }
+.doc-paper img { max-width: 100%; }
+body.docx-paper > .docx-wrapper {
+  width: max-content; min-width: 100%; padding: 18px 0; background: transparent;
+}
+body.docx-paper .docx-wrapper > section.docx { margin-bottom: 18px; }
+body.docx-paper section.docx { overflow: visible; }
+a { color: inherit; text-decoration: none; }

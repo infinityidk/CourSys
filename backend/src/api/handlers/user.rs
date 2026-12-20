@@ -1,21 +1,22 @@
-use crate::api::error::AppError;
 use crate::{
-    api::extractor::AuthSession, models::user::UserInfoResponse,
-    services::crawler_service::fetch_user_info, state::AppState,
+    api::{error::AppError, extractor::AuthSession},
+    models::{
+        grade::{GradeRequest, GradesResponse},
+        user::UserInfoResponse,
+    },
+    services::academic::{fetch_grades, fetch_user_info},
 };
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{Json, extract::Query};
 
 pub async fn user_info_handler(
-    State(state): State<AppState>,
-    auth: AuthSession,
+    AuthSession(session): AuthSession,
 ) -> Result<Json<UserInfoResponse>, AppError> {
-    let user_info = fetch_user_info(&state, &auth.session.tis_cookie, &auth.token)
-        .await
-        .map_err(|_| {
-            AppError::with_status(
-                StatusCode::UNAUTHORIZED,
-                anyhow::anyhow!("Failed to fetch user info, invalid session"),
-            )
-        })?;
-    Ok(Json(user_info))
+    Ok(Json(fetch_user_info(&session.tis).await?))
+}
+
+pub async fn grades_handler(
+    AuthSession(session): AuthSession,
+    Query(payload): Query<GradeRequest>,
+) -> Result<Json<GradesResponse>, AppError> {
+    Ok(Json(fetch_grades(&session.tis, &payload.level).await?))
 }

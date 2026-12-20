@@ -1,268 +1,141 @@
-import { useState, useMemo } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api } from '../api'
-import { useStore } from '../store'
-import { NATURE_COLORS } from '../utils/format'
-import { compareSemesters, formatSemester, formatWeeks, generateSemesterRange } from '../utils/format'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { ArrowRight, CalendarDays, Check, ChevronRight, Coins, List, MapPin, UserRound } from 'lucide-react'
+import { scheduleQuery } from '../api'
+import { scheduleTotals } from '../academic'
+import type { UserInfoResponse } from '../bindings/UserInfoResponse'
 import type { ScheduleResponse } from '../bindings/ScheduleResponse'
-import { createPortal } from 'react-dom'
-import SemesterSelector from '../SemesterSelector'
+import type { Schedule } from '../bindings/Schedule'
+import { CapacityTable, EnrollmentDialog, type EnrollmentAction, type EnrollmentChange } from '../Enrollment'
+import { DAYS, formatCredits, formatSemester, formatWeeks, groupLabel, periodLabel, slotTime } from '../utils/format'
+import { Dialog, Empty, ErrorNotice, Loading, MeetingTimes, Refresh } from '../ui'
+import SemesterSelector, { type TermProps } from '../SemesterSelector'
+import WeekBoard from '../WeekBoard'
+import './timetable.css'
 
-const DAYS = ['一', '二', '三', '四', '五', '六', '日']
-
-export default function Timetable() {
-  const { semester: globalSem, plannerSemester, user } = useStore()
-  const [selectedSem, setSelectedSem] = useState(plannerSemester || globalSem)
-  const qc = useQueryClient()
-  const [filter, setFilter] = useState('all')
-
-  const gradeError = useMemo(() => {
-    if (!user?.grade || !globalSem) return null
-    const start = `${user.grade}-${Number(user.grade) + 1}1`
-    try {
-      if (compareSemesters(start, globalSem) > 0) {
-        return `入学学期 ${formatSemester(start)} 晚于当前学期，数据异常`
-      }
-    } catch {
-      return '学期格式错误，请联系管理员'
-    }
-    return null
-  }, [user, globalSem])
-
-  const semesterOptions = useMemo(() => {
-    if (gradeError || !user?.grade) return []
-    const start = `${user.grade}-${Number(user.grade) + 1}1`
-    return generateSemesterRange(start, globalSem).reverse()
-  }, [user, gradeError, globalSem])
-
-  const { data, isLoading } = useQuery<[string, ScheduleResponse[]]>({
-    queryKey: ['schedule', selectedSem],
-    queryFn: async () => (await api.get(`/schedule?semester=${selectedSem}`)).data,
-    enabled: !gradeError && !!selectedSem,
-  })
-
-  const quitMut = useMutation({
-    mutationFn: (id: string) => api.post('/quit', new URLSearchParams({ id, level: user?.level || '1', semester: selectedSem })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['schedule', selectedSem] }),
-  })
-
-  const modifyMut = useMutation({
-    mutationFn: (params: { id: string; coin: number }) => api.post('/mod', new URLSearchParams({ id: params.id, coin: params.coin.toString(), level: user?.level || '1', semester: selectedSem })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['schedule', selectedSem] }),
-  })
-
-  const courses = useMemo(() => data?.[1] || [], [data])
-  const totalCoin = data?.[0] || '0'
-  const usedCoin = useMemo(() => courses.reduce((a, c) => a + Number(c.coin || 0), 0), [courses])
-  const remainCoin = Number(totalCoin) - usedCoin
-  const totalCredits = useMemo(() => courses.reduce((a, c) => a + Number(c.credits || 0), 0), [courses])
-
-  const categories = useMemo(() => {
-    const s = new Set(courses.map(c => c.category))
-    return Array.from(s)
-  }, [courses])
-
-  const filteredData = useMemo(() => {
-    if (filter === 'all') return courses
-    return courses.filter(c => c.category === filter)
-  }, [courses, filter])
-
-  const formatPeriod = (period: [number, number]) => {
-    if (period[0] === period[1]) return `${period[0]}`
-    return `${period[0]}-${period[1]}`
+function CourseDetail({ course, schedule, onManage, onClose }: {
+  course: ScheduleResponse, schedule: Schedule, onManage: (action: EnrollmentAction) => void, onClose: () => void
+}) {
+  const canEdit = schedule.methods.some(m => m.open && (!course.method || course.method === m.code))
+  const label = groupLabel(course.class, course.group)
+  function manage(type: 'mod' | 'quit') {
+    onManage({ type, id: course.id, name: course.name, code: course.code, section: label, slots: course.slots })
   }
-
-  if (gradeError) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="bg-red-950/30 border border-red-500/30 rounded-2xl p-8 text-center">
-          <p className="text-red-400 font-black text-lg">{gradeError}</p>
-          <p className="text-red-300/50 text-xs mt-2 font-mono">无法生成学期列表，请重新登录或联系管理员</p>
-        </div>
-      </div>
-    )
-  }
-
-  if (isLoading) return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 p-6 animate-pulse">
-      {[1, 2, 3, 4, 5, 6].map(i => (
-        <div key={i} className="h-60 bg-zinc-900/50 rounded-3xl border border-zinc-900" />
-      ))}
+  const method = schedule.methods.find(m => m.code === course.method)
+  const meta = [
+    ['开课院系', course.department], ['课程类别', course.category], ['课程性质', course.nature],
+    ['授课语言', course.language], ['成绩类型', course.grade_type], ['选课方式', method?.name],
+  ]
+  return <Dialog title={course.name} onClose={onClose} size="medium">
+    <div className="row course-byline">
+      <span>{course.code}</span><span>{label}</span><span>{formatCredits(course.credits)} 学分</span>
+      {course.effective !== null && <span className={'badge ' + (course.effective ? 'success' : 'warning')}>{course.effective ? '已生效' : '未生效'}</span>}
+      <span className="row push"><Coins />{course.coin || 0} 学分币</span>
     </div>
-  )
+    <div className="row"><UserRound />{course.teacher || '授课教师待定'}</div>
+    <div className="meeting-list">{course.slots.length ? course.slots.map((slot,i) =>
+      <div key={i} className="meeting-line">
+        <strong>{DAYS[slot.day - 1]}</strong>
+        <span>{slotTime(slot.period)}<small>{periodLabel(slot.period)}</small></span>
+        <span className="muted">{formatWeeks(slot.weeks)}</span>
+        <span className="row"><MapPin />{slot.room || '教室待定'}</span>
+      </div>) : '上课时间待定'}</div>
+    <details className="disclosure"><summary>课程信息</summary>
+      <dl className="facts">{meta.map(([key,value]) => value && <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+      {course.info && <p className="muted">{course.info}</p>}
+    </details>
+    <details className="disclosure"><summary>选课人数与容量</summary><CapacityTable counts={course.counts} /></details>
+    <footer>
+      <button className="btn" disabled={!canEdit} title={!canEdit ? '未开放学分币调整' : undefined}
+        onClick={() => manage('mod')}>修改学分币</button>
+      <button className="btn negative" disabled={!course.can_drop} title={!course.can_drop ? '当前不可退课' : undefined}
+        onClick={() => manage('quit')}>退课</button>
+    </footer>
+  </Dialog>
+}
 
-  const semesterPortal = createPortal(
-    <SemesterSelector
-      id="timetable-semester"
-      value={selectedSem}
-      suggestions={semesterOptions}
-      onSelect={semester => {
-        setSelectedSem(semester)
-        return true
-      }}
-    />,
-    document.getElementById('semester-selector')!
-  )
+function CoinChange({ change }: { change: EnrollmentChange }) {
+  return <span className="coin-change" role="status" aria-label={'学分币从 ' + change.before + ' 改为 ' + change.after}>
+    {change.before}<ArrowRight /><strong>{change.after}</strong><Check />
+  </span>
+}
 
-  return (
-    <>{semesterPortal}
-      <div className="h-full overflow-y-auto custom-scrollbar">
-        <div className="space-y-6 p-1">
-          {/* Coins display */}
-          <div className="flex items-center gap-4 flex-wrap">
-            <div className="text-white font-mono text-sm font-bold bg-zinc-900 px-4 py-2 rounded-xl border border-zinc-800">
-              总学分: {totalCredits}
-            </div>
-            <div className="text-blue-500 font-mono text-sm font-bold bg-blue-950/30 px-4 py-2 rounded-xl border border-blue-900/50">
-              学分币: {totalCoin}
-            </div>
-            <div className="text-emerald-500 font-mono text-sm font-bold bg-emerald-950/30 px-4 py-2 rounded-xl border border-emerald-900/50">
-              剩余: {remainCoin}
-            </div>
-            <div className="text-amber-500 font-mono text-sm font-bold bg-amber-950/30 px-4 py-2 rounded-xl border border-amber-900/50">
-              已投: {usedCoin}
-            </div>
-          </div>
+function Contents({ schedule, semester, level, list, tools }: {
+  schedule: Schedule, semester: string, level: string, list: boolean, tools: ReactNode
+}) {
+  const [category, setCategory] = useState('')
+  const [details, setDetails] = useState('')
+  const [action, setAction] = useState<EnrollmentAction>()
+  const [change, setChange] = useState<EnrollmentChange>()
+  useEffect(() => {
+    if (!change) return
+    const timer = setTimeout(() => setChange(undefined), 4000)
+    return () => clearTimeout(timer)
+  }, [change])
+  const { courses, total_coin } = schedule
+  const current = courses.find(c => c.id === details)
+  const categories = Array.from(new Set(courses.map(c => c.category).filter(Boolean)))
+  const selection = list && categories.includes(category) ? category : ''
+  const visible = courses.map((course, color) => ({...course, color})).filter(c => !selection || c.category === selection)
 
-          {/* Filter pills */}
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => setFilter('all')}
-              className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${filter === 'all'
-                ? 'bg-white text-black'
-                : 'bg-zinc-900 text-zinc-500 hover:text-white border border-zinc-800'
-                }`}
-            >
-              全部课程
-            </button>
-            {categories.map(cat => (
-              <button
-                key={cat}
-                onClick={() => setFilter(cat)}
-                className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${filter === cat
-                  ? 'bg-white text-black'
-                  : 'bg-zinc-900 text-zinc-500 hover:text-white border border-zinc-800'
-                  }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-
-          {/* Course cards */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 pb-20">
-            {filteredData.map((course, index) => (
-              <div
-                key={`${course.id}-${index}`}
-                className="bg-zinc-950 border-2 border-zinc-900 rounded-3xl p-6 flex flex-col justify-between hover:border-zinc-700 transition-colors shadow-lg"
-              >
-                <div className="space-y-4">
-                  <div className="flex flex-wrap gap-2 items-center">
-                    {course.nature && <span className={`px-2 py-1 text-[10px] font-black border rounded uppercase tracking-wider ${NATURE_COLORS[course.nature] || "text-blue-400 border-blue-900 bg-blue-950/30"}`}>{course.nature}
-                    </span>}
-                    <span className="px-2 py-1 bg-zinc-800 text-zinc-400 text-[10px] font-bold rounded uppercase tracking-wider">
-                      {course.category}
-                    </span>
-                    <span className="px-2 py-1 bg-zinc-900/50 text-zinc-500 text-[10px] font-bold rounded uppercase tracking-wider">
-                      {course.grade_type}
-                    </span>
-                    {course.language && <span className="px-2 py-1 bg-violet-900/30 text-violet-400 text-[10px] font-bold rounded uppercase tracking-wider">
-                      {course.language}
-                    </span>}
-                  </div>
-                  <div className="space-y-2">
-                    <h3 className="text-xl font-black text-white leading-snug">{course.name}</h3>
-                    <div className="flex items-center gap-2 text-[11px] font-bold text-zinc-500 uppercase tracking-wide">
-                      <span className="font-mono text-blue-500">{course.code}</span>
-                      <span className="text-zinc-700">/</span>
-                      <span>{course.department}</span>
-                    </div>
-                  </div>
-                  <div className="space-y-3 pt-2">
-                    <div className="flex items-center gap-3">
-                      <div className="flex-1">
-                        <div className="text-[10px] text-zinc-600 font-bold uppercase tracking-widest mb-1">教师</div>
-                        <div className="text-sm font-bold text-zinc-300">{course.teacher || '未知'}</div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-[10px] text-zinc-600 font-bold uppercase tracking-widest mb-1">学分</div>
-                        <div className="text-3xl font-black text-white">{course.credits}</div>
-                        {Number(course.coin) > 0 && <div className="text-[9px] font-mono text-amber-500 mt-1">已投: {course.coin}币</div>}
-                      </div>
-                    </div>
-
-                    {/* Class / Group info */}
-                    <div className="bg-zinc-900/50 border border-zinc-800/50 rounded-xl p-3 space-y-2">
-                      <div className="flex justify-between items-center px-1">
-                        <div className="flex items-center gap-2">
-                          <div className="w-1.5 h-4 bg-emerald-500 rounded-full"></div>
-                          <span className="text-sm font-bold text-white">{course.class}班 {course.group ? `/ ${course.group}组` : ''}</span>
-                        </div>
-                        {course.info && <span className="text-[9px] text-blue-400 font-mono truncate max-w-[100px]">{course.info}</span>}
-                      </div>
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[9px] font-mono text-zinc-500 px-2">
-                        <span className={Number(course.undergraduate_capacity) - Number(course.undergraduate_number) <= 0 ? "text-red-500" : "text-emerald-500"}>
-                          本: {course.undergraduate_number}/{course.undergraduate_capacity}
-                        </span>
-                        <span>研: {course.graduate_number}/{course.graduate_capacity}</span>
-                        <span>男/女: {course.male_number}/{course.female_number}</span>
-                      </div>
-                    </div>
-
-                    {/* Time slots */}
-                    <div>
-                      <div className="text-[10px] text-zinc-600 font-bold uppercase tracking-widest mb-2">时间安排</div>
-                      <div className="space-y-2">
-                        {course.slots?.map((slot, slotIndex) => (
-                          <div key={slotIndex} className="bg-zinc-900/50 border border-zinc-800/50 rounded-xl p-3">
-                            <div className="flex justify-between items-start mb-2">
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="px-2 py-0.5 bg-blue-900/30 text-blue-400 text-[10px] font-bold rounded">
-                                    周{DAYS[slot.day - 1]}
-                                  </span>
-                                  <span className="text-sm font-bold text-white">
-                                    {formatPeriod(slot.period)}节
-                                  </span>
-                                </div>
-                                <div className="text-xs font-medium text-zinc-400">{slot.room}</div>
-                              </div>
-                              <div className="text-right">
-                                <div className="text-[10px] font-bold text-zinc-600 uppercase tracking-widest">周次</div>
-                                <div className="text-xs font-bold text-amber-500">{formatWeeks(slot.weeks)}</div>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Action buttons */}
-                <div className="flex gap-2 mt-4 pt-4 border-t border-zinc-900">
-                  <button
-                    onClick={() => {
-                      const coin = prompt(`输入学分币数量 (总: ${totalCoin} / 剩余: ${remainCoin} / 当前已投: ${course.coin})`, course.coin || '0')
-                      if (coin !== null) modifyMut.mutate({ id: course.id, coin: Number(coin) })
-                    }}
-                    disabled={modifyMut.isPending}
-                    className="flex-1 py-2.5 rounded-xl bg-blue-950/30 border border-blue-900/50 text-blue-400 text-xs font-black uppercase hover:bg-blue-900/40 hover:border-blue-500/50 transition-all disabled:opacity-30"
-                  >
-                    修改
-                  </button>
-                  <button
-                    onClick={() => { if (confirm('确定退课？')) quitMut.mutate(course.id) }}
-                    disabled={quitMut.isPending}
-                    className="flex-1 py-2.5 rounded-xl bg-red-950/20 border border-red-900/30 text-red-500 text-xs font-black uppercase hover:bg-red-900/40 hover:border-red-500/50 transition-all active:scale-95 disabled:opacity-30"
-                  >
-                    退课
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+  const { credits, remaining } = scheduleTotals(schedule, visible)
+  const filter = list && categories.length > 1 && <select aria-label="课程类别" value={selection} onChange={e => setCategory(e.target.value)}>
+    <option value="">全部类别</option>
+    {categories.map(c => <option key={c} value={c}>{c}</option>)}
+  </select>
+  const controls = <>{tools}{filter}</>
+  return <div className="stack">
+    {!courses.length && <div className="section-heading">{tools}</div>}
+    {change && (change.type === 'quit' || !list || !visible.some(c => c.id === change.id)) &&
+      <div className="result-pop" role="status">{change.name}{change.type === 'quit' ?
+        <span className="coin-change"><Check />已退课</span> : <CoinChange change={change} />}</div>}
+    {!courses.length ? <div className="panel"><Empty title="这个学期暂无已选课程" /></div> :
+      list ? <>
+        <div className="section-heading">
+          {controls}
+          <span className="course-meta"><span>{visible.length} 门课</span><span>{credits} 学分</span></span>
+          {total_coin != null && <span className="row balance muted" title="剩余学分币"><Coins />剩余 {remaining} / {total_coin}
+            <span className="bar"><i style={{width: (remaining ?? 0) * 100 / (total_coin || 1) + '%'}} /></span></span>}
         </div>
-      </div></>
-  )
+        <div className="panel enrolled-list">
+          {visible.map(c => <button className="enrolled" key={c.id} onClick={() => setDetails(c.id)}>
+            <span className={'enrolled-name tone-' + c.color % 8}>
+              <strong>{c.name}</strong>
+              <span className="course-meta"><span>{c.code}</span><span>{groupLabel(c.class, c.group)}</span><span>{formatCredits(c.credits)} 学分</span></span>
+            </span>
+            <span>{c.teacher || '教师待定'}<small>{c.category} {c.nature}</small></span>
+            <MeetingTimes slots={c.slots} />
+            {change?.id === c.id ? <CoinChange change={change} /> :
+              <span className="row coin-count" title="已投学分币"><Coins />{c.coin || 0}</span>}
+            <ChevronRight />
+          </button>)}
+        </div>
+      </> : <WeekBoard items={visible} title={formatSemester(semester) + '课表'} onOpen={setDetails} controls={controls} />}
+    {current && <CourseDetail course={current} schedule={schedule} onClose={() => setDetails('')}
+      onManage={next => { setDetails(''); setAction(next); setChange(undefined) }} />}
+    {action && <EnrollmentDialog action={action} schedule={schedule} semester={semester} level={level}
+      onClose={result => { setAction(undefined); if (result) setChange(result); else setDetails(action.id) }} />}
+  </div>
+}
+
+export default function Timetable({user, ...term}: TermProps & { user: UserInfoResponse }) {
+  const query = useQuery(scheduleQuery(term.semester))
+  const [list, setList] = useState(false)
+  const tools = <>
+      <h1 className="sr-only">我的课表</h1>
+      <SemesterSelector {...term} />
+      <Refresh busy={query.isFetching} onClick={query.refetch} />
+      <div className="view-toggle" role="group" aria-label="课表视图">
+        <button className="icon-btn" title="周课表" aria-label="周课表" aria-pressed={!list}
+          onClick={() => setList(false)}><CalendarDays /></button>
+        <button className="icon-btn" title="课程列表" aria-label="课程列表" aria-pressed={list}
+          onClick={() => setList(true)}><List /></button>
+      </div>
+  </>
+  return <>
+    {!query.data && <div className="section-heading">{tools}</div>}
+    {query.isPending && <Loading label="正在获取课表" />}
+    {query.isError && <ErrorNotice error={query.error} retry={query.refetch} />}
+    {query.data && <Contents key={term.semester} list={list} tools={tools} schedule={query.data} semester={term.semester} level={user.level} />}
+  </>
 }

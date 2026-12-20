@@ -1,26 +1,24 @@
-import { createMask } from './bitwise'
-import { solve } from './solver'
-import type { GroupInput } from './solver'
-import type { Slot } from '../bindings/Slot'
-type RawOption = { id: string; slots: Slot[]; code: string }
-type RawGroup = { id: string; target: number; options: RawOption[] }
-type Msg = { type: 'SYNC_GROUPS'; groups: RawGroup[]; blocked: Slot[] }
-self.onmessage = (e: MessageEvent<Msg>) => {
-    if (e.data.type === 'SYNC_GROUPS') {
-        const groups: GroupInput[] = e.data.groups.map(g => ({
-            id: g.id, target: g.target,
-            options: g.options.map(o => ({ id: o.id, mask: createMask(o.slots), code: o.code }))
-        }))
-        const blockedMask = createMask(e.data.blocked)
-        const result = solve(groups, blockedMask)
-        const validOptionIds = new Set<string>()
-        result.solutions.forEach(solution => solution.ids.forEach(id => validOptionIds.add(id)))
-        self.postMessage({
-            type: 'RESULT',
-            count: result.solutions.length,
-            solutions: result.solutions,
-            validOptionIds,
-            limitReached: result.limitReached,
-        })
-    }
+import { paginate, type GroupInput, type SolverResult } from './solver'
+
+export type SolverInput = { groups: GroupInput[], blocked: bigint }
+export type SolverPage = SolverResult & { page: number }
+
+let input: SolverInput
+let cursor: ReturnType<typeof paginate>
+let next = 0
+
+self.onmessage = ({ data }: MessageEvent<SolverInput | number>) => {
+  const page = typeof data === 'number' ? data : 0
+  if (typeof data !== 'number') input = data
+  if (!page || page < next) {
+    cursor = paginate(input.groups, input.blocked)
+    next = 0
+  }
+  while (next < page) {
+    cursor()
+    next++
+  }
+  const result: SolverPage = { ...cursor(), page }
+  next++
+  self.postMessage(result)
 }

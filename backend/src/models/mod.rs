@@ -4,6 +4,4 @@ pub mod catalog;
 pub mod grade;
 pub mod meta;
 pub mod schedule;
-pub mod session;
-pub mod update;
 pub mod user;

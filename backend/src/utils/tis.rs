@@ -1,41 +1,141 @@
 use crate::models::catalog::RawCatalogPage;
-use crate::services::session_manager::delete_session;
-use crate::state::AppState;
 use axum::http::StatusCode;
 use bytes::Bytes;
-use reqwest::Response;
+use reqwest::{Client, RequestBuilder, Response};
 use serde::de::DeserializeOwned;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-pub async fn validate_tis_response(
-    res: Response,
-    token: &str,
-    state: &AppState,
-) -> Result<Bytes, StatusCode> {
-    if response_requires_login(&res) {
-        return delete_session_and_error(token, state);
-    }
+pub const TIS: &str = "https://tis.sustech.edu.cn";
 
-    let bytes = res
-        .bytes()
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    if body_is_login_page(&bytes) {
-        return delete_session_and_error(token, state);
-    }
-
-    Ok(bytes)
+#[derive(Debug)]
+pub enum TisError {
+    Expired,
+    InvalidLogin,
+    LoginChallenge,
+    Unavailable,
+    InvalidResponse,
 }
 
-pub fn response_requires_login(response: &Response) -> bool {
-    response.status() == StatusCode::UNAUTHORIZED
-        || response.status().is_redirection()
-        || response.url().host_str() == Some("cas.sustech.edu.cn")
+impl std::fmt::Display for TisError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl std::error::Error for TisError {}
+
+/// Owned by one signed-in user. The cookie jar follows upstream cookie rotations.
+pub struct TisClient {
+    client: Client,
+    expired: AtomicBool,
+}
+
+impl TisClient {
+    pub fn new(client: Client) -> Self {
+        Self {
+            client,
+            expired: AtomicBool::new(false),
+        }
+    }
+
+    pub fn is_expired(&self) -> bool {
+        self.expired.load(Ordering::Relaxed)
+    }
+
+    pub fn expire(&self) -> TisError {
+        self.expired.store(true, Ordering::Relaxed);
+        TisError::Expired
+    }
+
+    pub fn post(&self, path: &str) -> RequestBuilder {
+        self.client.post(format!("{TIS}{path}"))
+    }
+
+    pub fn get(&self, path: &str) -> RequestBuilder {
+        self.client.get(format!("{TIS}{path}"))
+    }
+
+    // Continue the user-selected CAS flow in the same school client. Leave
+    // interactive challenges to CAS and never expose its cookie jar to NCES.
+    pub async fn nces_redirect(&self, login: &reqwest::Url) -> Option<reqwest::Url> {
+        if self.is_expired() || !crate::nces::campus_request(login) {
+            return None;
+        }
+        let response = self
+            .client
+            .get(login.clone())
+            .timeout(std::time::Duration::from_secs(6))
+            .send()
+            .await
+            .ok()?;
+        if self.is_expired() {
+            return None;
+        }
+        crate::nces::school_redirect(&response)
+    }
+
+    pub async fn send(&self, request: RequestBuilder) -> anyhow::Result<Response> {
+        if self.is_expired() {
+            return Err(TisError::Expired.into());
+        }
+        let response = request.send().await.map_err(reqwest::Error::without_url)?;
+        if response.status() == StatusCode::UNAUTHORIZED
+            || response.status().is_redirection()
+            || response.url().host_str() == Some("cas.sustech.edu.cn")
+            || response.url().path() == "/"
+        {
+            return Err(self.expire().into());
+        }
+        Ok(response)
+    }
+
+    pub async fn bytes(&self, request: RequestBuilder) -> anyhow::Result<Bytes> {
+        let response = self.send(request).await?;
+        if !response.status().is_success() {
+            return Err(TisError::Unavailable.into());
+        }
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(reqwest::Error::without_url)?;
+        if body_is_login_page(&bytes) {
+            return Err(self.expire().into());
+        }
+        Ok(bytes)
+    }
+
+    pub async fn json<T: DeserializeOwned>(&self, request: RequestBuilder) -> anyhow::Result<T> {
+        let bytes = self.bytes(request).await?;
+        serde_json::from_slice(&bytes).map_err(|_| TisError::InvalidResponse.into())
+    }
+
+    pub async fn catalog_page(
+        &self,
+        year: &str,
+        season: &str,
+        page: usize,
+        size: usize,
+    ) -> anyhow::Result<RawCatalogPage> {
+        self.json(self.post("/Xsxktz/queryRwxxcxList").form(&[
+            ("p_xn", year),
+            ("p_xq", season),
+            ("p_chaxunpylx", "3"),
+            ("pageNum", &page.to_string()),
+            ("pageSize", &size.to_string()),
+        ]))
+        .await
+    }
 }
 
 pub fn body_is_login_page(body: &[u8]) -> bool {
+    // Catalog JSON may contain course notes linking to CAS.
+    if matches!(body.trim_ascii_start().first(), Some(b'{' | b'[')) {
+        return false;
+    }
     let text = String::from_utf8_lossy(body);
-    text.contains("id=\"casLoginForm\"") || text.contains("cas.sustech.edu.cn/cas/login")
+    text.contains("id=\"casLoginForm\"")
+        || text.contains("cas.sustech.edu.cn/cas/login")
+        || (text.contains("id=\"fm1\"") && text.contains("name=\"password\""))
+        || text.contains("signmain_cas")
 }
 
 pub fn split_semester(semester: &str) -> Option<(&str, &str)> {
@@ -48,62 +148,9 @@ pub fn split_semester(semester: &str) -> Option<(&str, &str)> {
     {
         return None;
     }
-
-    let start_year = semester[..4].parse::<u16>().ok()?;
-    let end_year = semester[5..9].parse::<u16>().ok()?;
-    if start_year.checked_add(1) != Some(end_year) {
-        return None;
-    }
-
-    Some(semester.split_at(9))
-}
-
-fn delete_session_and_error(token: &str, state: &AppState) -> Result<Bytes, StatusCode> {
-    delete_session(state, token);
-    Err(StatusCode::UNAUTHORIZED)
-}
-
-pub async fn query_catalog_page(
-    state: &AppState,
-    cookie: &str,
-    token: &str,
-    year: &str,
-    season: &str,
-    page_num: i64,
-    page_size: i32,
-) -> Result<RawCatalogPage, anyhow::Error> {
-    let payload = [
-        ("p_xn", year.to_string()),
-        ("p_xq", season.to_string()),
-        ("p_chaxunpylx", "3".to_string()),
-        ("pageNum", page_num.to_string()),
-        ("pageSize", page_size.to_string()),
-    ];
-
-    let page = send_request(
-        state
-            .http_client
-            .post("https://tis.sustech.edu.cn/Xsxktz/queryRwxxcxList")
-            .header(reqwest::header::COOKIE, cookie)
-            .form(&payload),
-        token,
-        state,
-    )
-    .await?;
-    Ok(page)
-}
-
-pub async fn send_request<T: DeserializeOwned>(
-    req: reqwest::RequestBuilder,
-    token: &str,
-    state: &AppState,
-) -> Result<T, anyhow::Error> {
-    let response = req.send().await?;
-    let bytes = validate_tis_response(response, token, state)
-        .await
-        .map_err(|e| anyhow::anyhow!("TIS validation failed: {e}"))?;
-    let data = serde_json::from_slice(&bytes)?;
-    Ok(data)
+    let start = semester[..4].parse::<u16>().ok()?;
+    let end = semester[5..9].parse::<u16>().ok()?;
+    (start + 1 == end).then(|| semester.split_at(9))
 }
 
 #[cfg(test)]
@@ -113,8 +160,14 @@ mod tests {
     #[test]
     fn recognizes_cas_login_bodies() {
         assert!(body_is_login_page(b"<form id=\"casLoginForm\"></form>"));
+        assert!(body_is_login_page(
+            b"<form id=\"fm1\"><input name=\"password\"></form>"
+        ));
         assert!(body_is_login_page(b"https://cas.sustech.edu.cn/cas/login"));
         assert!(!body_is_login_page(b"{\"list\":[]}"));
+        assert!(!body_is_login_page(
+            br#" [{"note":"https://cas.sustech.edu.cn/cas/login"}]"#
+        ));
     }
 
     #[test]

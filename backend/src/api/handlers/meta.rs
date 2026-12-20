@@ -1,16 +1,38 @@
-use crate::api::error::AppError;
-use crate::{
-    api::extractor::AuthSession, models::meta::MetaResponse,
-    services::meta_service::get_current_semester, state::AppState,
-};
-use axum::{Json, extract::State};
+use crate::{api::extractor::AuthSession, models::meta::MetaResponse};
+use axum::Json;
+use chrono::{Datelike, FixedOffset, Utc};
 
-pub async fn meta_handler(
-    State(state): State<AppState>,
-    auth: AuthSession,
-) -> Result<Json<MetaResponse>, AppError> {
-    let current_semester =
-        get_current_semester(&state, &auth.session.tis_cookie, &auth.token).await?;
+// The next catalog can be published months before enrollment opens.
+// Use a calendar default and let each view query any semester explicitly.
+fn default_semester(year: i32, month: u32) -> String {
+    let (start, term) = match month {
+        1 => (year - 1, 1),
+        2..=6 => (year - 1, 2),
+        7..=8 => (year - 1, 3),
+        _ => (year, 1),
+    };
+    format!("{start}-{}{term}", start + 1)
+}
 
-    Ok(Json(MetaResponse { current_semester }))
+pub async fn meta_handler(_auth: AuthSession) -> Json<MetaResponse> {
+    let today = Utc::now().with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap());
+    Json(MetaResponse {
+        current_semester: default_semester(today.year(), today.month()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn academic_year_changes_in_fall() {
+        for (month, expected) in [
+            (1, "2025-20261"),
+            (3, "2025-20262"),
+            (7, "2025-20263"),
+            (12, "2026-20271"),
+        ] {
+            assert_eq!(default_semester(2026, month), expected);
+        }
+    }
 }

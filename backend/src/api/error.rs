@@ -1,51 +1,97 @@
+use crate::utils::tis::TisError;
 use axum::{
+    Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
 
 pub struct AppError {
     status: StatusCode,
-    error: anyhow::Error,
+    message: String,
 }
 
 impl AppError {
-    pub fn with_status(status: StatusCode, error: impl Into<anyhow::Error>) -> Self {
+    pub fn new(status: StatusCode, message: impl ToString) -> Self {
         Self {
             status,
-            error: error.into(),
+            message: message.to_string(),
         }
+    }
+
+    pub fn bad_request(message: &str) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, message)
+    }
+
+    pub fn expired() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "登录已过期，请重新登录")
     }
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let error_detail = format!("{:#}", self.error);
-        if self.status.is_server_error() {
-            tracing::error!(
-                status = %self.status,
-                error = %error_detail,
-                "Internal server error"
-            );
-            (self.status, "Internal Server Error").into_response()
-        } else {
-            tracing::warn!(
-                status = %self.status,
-                error = %error_detail,
-                "Client error"
-            );
-            (self.status, error_detail).into_response()
+        (
+            self.status,
+            Json(serde_json::json!({"message": self.message})),
+        )
+            .into_response()
+    }
+}
+
+impl<E: Into<anyhow::Error>> From<E> for AppError {
+    fn from(err: E) -> Self {
+        let err = err.into();
+        match err.downcast_ref::<TisError>() {
+            Some(TisError::Expired) => Self::expired(),
+            Some(TisError::InvalidLogin) => {
+                Self::new(StatusCode::UNAUTHORIZED, "账号或密码错误，请检查后重试")
+            }
+            Some(TisError::LoginChallenge) => Self::new(
+                StatusCode::FORBIDDEN,
+                "认证未完成，请先通过学校 TIS 检查账号状态",
+            ),
+            Some(TisError::InvalidResponse) => Self::new(
+                StatusCode::BAD_GATEWAY,
+                "TIS 返回的数据格式异常，请稍后重试",
+            ),
+            Some(TisError::Unavailable) => {
+                Self::new(StatusCode::BAD_GATEWAY, "TIS 暂时无法响应，请稍后重试")
+            }
+            None => {
+                if let Some(network) = err.downcast_ref::<reqwest::Error>() {
+                    return if network.is_timeout() {
+                        Self::new(StatusCode::GATEWAY_TIMEOUT, "连接 TIS 超时，请稍后重试")
+                    } else {
+                        Self::new(StatusCode::BAD_GATEWAY, "无法连接 TIS，请检查网络连接")
+                    };
+                }
+                tracing::error!(error = %err, "Request failed");
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "操作失败，请稍后重试")
+            }
         }
     }
 }
 
-impl<E> From<E> for AppError
-where
-    E: Into<anyhow::Error>,
-{
-    fn from(err: E) -> Self {
-        Self {
-            status: StatusCode::INTERNAL_SERVER_ERROR,
-            error: err.into(),
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upstream_and_auth_failures_have_distinct_statuses() {
+        assert_eq!(
+            AppError::from(TisError::Expired).status,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            AppError::from(TisError::InvalidResponse).status,
+            StatusCode::BAD_GATEWAY
+        );
+        assert_eq!(
+            AppError::from(TisError::Unavailable).status,
+            StatusCode::BAD_GATEWAY
+        );
+        assert_ne!(
+            AppError::from(TisError::InvalidLogin).message,
+            AppError::expired().message
+        );
     }
 }

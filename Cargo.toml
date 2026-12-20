@@ -3,3 +3,6 @@ resolver = "3"
 members = [
     "backend",
 ]
+
+[profile.release]
+strip = "symbols"

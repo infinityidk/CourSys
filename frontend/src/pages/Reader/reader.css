@@ -1,0 +1,19 @@
+.dialog.reader { width: min(1180px, calc(100vw - 40px)); height: calc(100dvh - 44px); overflow: hidden; }
+.reader > .dialog-inner { padding: 0; gap: 0; height: 100%; }
+.reader > .dialog-inner > .dialog-title { padding: 9px 18px; border-bottom: 1px solid var(--line); }
+.reader .dialog-title h2 { font-size: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.reader .dialog-title > .muted { font-size: 12px; }
+.reader .dialog-title > .icon-btn { margin: 0 0 0 2px; }
+.reader-tools { display: flex; align-items: center; flex: none; gap: 4px; margin-left: auto; }
+.reader-pages { font-size: 13px; margin-right: 14px; }
+.reader-scale { font-size: 13px; width: 48px; padding-block: 6px; border-radius: 6px; }
+.reader-scale:hover { background: var(--inset); }
+.reader-tools > button:last-child { margin-left: 10px; }
+.reader-body { position: relative; min-height: 0; flex: 1; background: var(--inset); }
+.reader-body > .placeholder { height: 100%; }
+.reader-body .notice { position: absolute; top: 8px; z-index: 2; left: 10%; width: 80%; }
+.pdf-scroll, .word-scroll { width: 100%; height: 100%; position: absolute; inset: 0; border: none; }
+.pdf-scroll { overflow: auto; padding-block: 18px; overscroll-behavior: contain; }
+.pdf-scroll .pdfViewer { width: max-content; min-width: 100%; }
+.pdf-scroll .pdfViewer.removePageBorders .page { box-shadow: 0 1px 8px #0002; background: white; margin: 0 auto 18px; }
+.pdf-scroll .pdfViewer .page:last-child { margin-bottom: 0; }

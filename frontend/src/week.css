@@ -1,0 +1,88 @@
+.week-board { min-width: 0; }
+.week-tools { margin-bottom: 16px; }
+.week-picker { gap: 1px; }
+.page-timetable .week-picker { margin-left: 5px; padding-left: 13px; position: relative; }
+.page-timetable .week-picker::before {
+  content: ''; position: absolute; height: 20px; top: 8px; left: 0; border-left: 1px solid var(--line);
+}
+.week-picker select {
+  font-weight: 500; border: 0; background: transparent; padding: 6px 8px;
+  min-width: 96px; gap: 5px; --menu-width: 112px;
+}
+.week-tools:has(.view-toggle) > .push { order: 2; margin-left: 0; }
+.week-scroll { border: 1px solid var(--line); border-radius: 10px; overflow: auto; max-height: max(350px,calc(100dvh - var(--header) - 88px)); }
+.week-sheet { --gutter: 82px; background: var(--bg); min-width: 730px; }
+.week-caption { color: var(--muted); background: var(--inset); font-size: 13px; padding: 8px 20px; }
+.week-grid {
+  display: grid;
+  grid-template-rows: 38px repeat(11,minmax(clamp(42px, calc((100dvh - var(--header) - 130px) / 11), 86px),auto));
+  isolation: isolate;
+}
+.week-head, .week-index, .week-cell { border-bottom: 1px solid var(--line); }
+.week-row > :not(:last-child), .week-head:has(+ .week-head) { border-right: 1px solid var(--line); }
+.week-head, .week-index {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-weight: 500;
+  background: var(--bg);
+  position: sticky;
+  z-index: 1;
+}
+.week-head { top: 0; background: var(--inset); font-size: 13px; }
+.week-head.week-index { z-index: 2; }
+.week-index { left: 0; gap: 8px; }
+.week-index strong { text-align: center; min-width: 18px; color: var(--text); font-size: 15px; }
+.week-index small { line-height: 1.3; font-size: 11px; font-weight: 400; }
+.week-row { display: contents; }
+.week-row:nth-child(odd of .week-row) .week-cell { border-bottom-style: dashed; }
+.week-row:is(:nth-child(4 of .week-row),:nth-child(8 of .week-row)) > * { border-bottom-color: var(--outline); }
+.week-row:last-of-type > *, .week-row:nth-child(11 of .week-row) > * { border-bottom: 0; }
+.week-cluster { padding: 4px; display: grid; gap: 3px; }
+.week-lesson {
+  background: color-mix(in srgb,var(--tone) 10%,var(--bg));
+  color: color-mix(in srgb,var(--tone) 57%,var(--text));
+  display: flex; flex-direction: column; gap: 4px;
+  align-items: start; justify-content: center;
+  padding: 7px 12px;
+  border-radius: 7px;
+  text-align: left;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.week-lesson strong { font-size: 15px; font-weight: 600; text-wrap: balance; }
+.week-lesson span { font-size: 13px; }
+.week-lesson small { color: var(--tone); }
+.week-sheet:not(.printing) .week-lesson:is([data-highlight],:focus-visible) {
+  background: color-mix(in srgb,var(--tone) 20%,var(--bg));
+}
+.week-sheet:not(.printing) .shared .week-lesson {
+  display: flex; flex-direction: row; flex-wrap: wrap; justify-content: start; align-items: center;
+  padding-block: 3px; gap: 1px 9px;
+}
+.shared .week-lesson strong { flex-basis: 100%; font-size: 14px; }
+.shared .week-lesson span { font-size: 12px; }
+.dialog.wide .dialog-inner { max-height: calc(100dvh - 46px); gap: 10px; }
+.dialog.wide .week-board { display: flex; flex-direction: column; min-height: 0; }
+.dialog.wide .week-tools { flex: none; }
+.dialog.wide .week-scroll { max-height: none; min-height: 0; }
+.dialog .week-sheet:not(.printing) .week-grid { grid-template-rows: 36px repeat(11,minmax(clamp(42px,calc((100dvh - 239px) / 11),76px),auto)); }
+
+.week-sheet:not(.printing) .print-only { display: none; }
+.week-sheet.printing { position: fixed; left: -10000px; top: 0; width: 1340px; pointer-events: none; }
+.printing .week-grid { grid-template-rows: 42px repeat(11,minmax(68px,auto)); }
+.printing .week-head, .printing .week-index { position: static; }
+.printing .week-lesson { gap: 4px; padding: 10px 12px; }
+.printing .week-lesson strong { font-size: 16px; }
+.printing .week-caption span { margin-left: 20px; font-weight: 400; }
+.printing .week-caption { font-size: 15px; font-weight: 600; padding: 13px; text-align: center; }
+@media (max-width: 1000px) {
+  .week-sheet:not(.printing) { --gutter: 70px; }
+  .week-sheet:not(.printing) .week-lesson { padding: 6px 8px; }
+  .week-sheet:not(.printing) .week-lesson strong { font-size: 14px; }
+  .week-cluster { padding: 3px; }
+  .week-tools { gap: 6px; }
+  .week-tools .icon-btn { min-width: 28px; }
+}

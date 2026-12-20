@@ -10,7 +10,7 @@ pub struct LoginRequest {
 impl std::fmt::Debug for LoginRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LoginRequest")
-            .field("username", &self.username)
+            .field("username", &"***")
             .field("password", &"***")
             .finish()
     }
@@ -19,5 +19,6 @@ impl std::fmt::Debug for LoginRequest {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../frontend/src/bindings/LoginResponse.ts")]
 pub struct LoginResponse {
+    #[ts(type = "number")]
     pub expires_in: u64,
 }

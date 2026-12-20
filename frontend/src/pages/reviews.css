@@ -1,0 +1,16 @@
+.dialog.review-choice { width: 320px; }
+.review-choice .dialog-inner { gap: 7px; padding: 14px; }
+.review-choice .dialog-title { padding-inline: 7px; }
+.review-choice .dialog-title h2, .review-panel .dialog-title h2 { font-size: 16px; }
+.review-choices button { width: 100%; display: flex; align-items: center; padding: 14px 10px; gap: 12px; font-weight: 500; border-radius: 8px; }
+.review-choices button:is(:hover,:focus-visible) { color: var(--primary); background: var(--accent); }
+.review-choices svg:last-child { margin-left: auto; color: var(--soft); width: 15px; }
+.dialog.review-panel {
+  width: min(1160px, calc(100vw - clamp(48px, 8vw, 128px)));
+  height: min(880px, calc(100dvh - clamp(64px, 11dvh, 144px)));
+  overflow: hidden;
+}
+.review-panel .dialog-inner { padding: 0 0 13px; gap: 0; height: 100%; }
+.review-panel .dialog-title { padding: 8px 18px; border-bottom: 1px solid var(--line); }
+.review-panel .dialog-close { margin: 0 -5px 0 auto; }
+.review-surface { flex: 1; min-height: 0; display: grid; place-items: center; }

@@ -1,38 +1,56 @@
-use crate::api::error::AppError;
 use crate::{
-    api::extractor::AuthSession, models::catalog::CatalogRequest,
-    services::catalog_service::get_catalog, state::AppState, utils::tis::split_semester,
+    api::{error::AppError, extractor::AuthSession},
+    models::catalog::{CatalogResponse, DependencyRequest, SemesterRequest},
+    services::{catalog_service::Lookup, prerequisites::Clauses},
+    utils::tis::split_semester,
 };
-use axum::{
-    extract::{Query, State},
-    http::StatusCode,
-    response::IntoResponse,
-};
-use reqwest::header;
+use axum::{Json, extract::Query, http::StatusCode};
 
 pub async fn catalog_handler(
-    State(state): State<AppState>,
+    AuthSession(session): AuthSession,
+    Query(payload): Query<SemesterRequest>,
+) -> Result<Json<CatalogResponse>, AppError> {
+    split_semester(&payload.semester).ok_or_else(|| AppError::bad_request("学期格式有误"))?;
+    Ok(Json(
+        session
+            .catalog
+            .courses(&session.tis, &payload.semester)
+            .await?,
+    ))
+}
+
+async fn lookup(
+    AuthSession(session): AuthSession,
+    query: DependencyRequest,
+    refresh: bool,
+) -> Result<Json<Clauses>, AppError> {
+    match session
+        .catalog
+        .dependencies(&session.tis, &query.semester, &query.id, refresh)
+        .await?
+    {
+        Lookup::Ready(deps) => Ok(Json(deps)),
+        Lookup::Missing => Err(AppError::new(
+            StatusCode::NOT_FOUND,
+            "请刷新本学期的课程目录",
+        )),
+        Lookup::TooSoon => Err(AppError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "该课程刚刚更新过，请稍后再试",
+        )),
+    }
+}
+
+pub async fn dependencies_handler(
     auth: AuthSession,
-    Query(payload): Query<CatalogRequest>,
-) -> Result<impl IntoResponse, AppError> {
-    split_semester(&payload.semester).ok_or_else(|| {
-        AppError::with_status(
-            StatusCode::BAD_REQUEST,
-            anyhow::anyhow!("Invalid semester format"),
-        )
-    })?;
-    let compress = get_catalog(
-        &state,
-        &auth.session.tis_cookie,
-        &auth.token,
-        &payload.semester,
-    )
-    .await?;
+    Query(query): Query<DependencyRequest>,
+) -> Result<Json<Clauses>, AppError> {
+    lookup(auth, query, false).await
+}
 
-    let headers = [
-        (header::CONTENT_TYPE, "application/json"),
-        (header::CONTENT_ENCODING, "br"),
-    ];
-
-    Ok((headers, compress))
+pub async fn update_handler(
+    auth: AuthSession,
+    Json(query): Json<DependencyRequest>,
+) -> Result<Json<Clauses>, AppError> {
+    lookup(auth, query, true).await
 }

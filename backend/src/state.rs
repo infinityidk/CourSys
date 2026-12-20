@@ -1,58 +1,141 @@
-use crate::models::catalog::Dependency;
-use dashmap::DashMap;
+use crate::services::catalog_service::CatalogCache;
+use crate::utils::tis::TisClient;
 use std::{
-    collections::HashMap,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::sync::{Mutex, RwLock};
-type CompressedCatalog = Arc<DashMap<String, (Instant, Vec<u8>)>>;
-type CatalogInfoCache =
-    Arc<DashMap<String, HashMap<String, (String, Option<Vec<Vec<Dependency>>>)>>>;
+use uuid::Uuid;
 
-#[derive(Clone)]
-pub struct SemesterInfo {
-    pub current: String,
-    pub expires_at: i64,
+pub const SESSION_TTL: Duration = Duration::from_hours(8);
+
+pub struct Session {
+    pub tis: TisClient,
+    pub account: String,
+    pub marks: tokio::sync::Mutex<()>,
+    pub catalog: CatalogCache,
+    pub enrollment: tokio::sync::Mutex<()>,
+    pub token: String,
 }
 
-#[derive(Clone)]
-pub struct AppState {
-    pub session_store: Arc<DashMap<String, (Instant, crate::models::session::UserSession)>>,
-    pub session_creation_lock: Arc<std::sync::Mutex<()>>,
-    pub http_client: reqwest::Client,
-    pub semester_cache: Arc<RwLock<Option<SemesterInfo>>>,
-    pub meta_fetch_lock: Arc<Mutex<()>>,
-    pub compressed_catalog: CompressedCatalog,
-    pub catalog_info_cache: CatalogInfoCache,
-    pub semester_locks: Arc<DashMap<String, Arc<Mutex<()>>>>,
-    pub last_update_request: Arc<Mutex<Option<Instant>>>,
+struct Active {
+    session: Arc<Session>,
+    expires: Instant,
 }
+
+// A desktop window owns at most one session. Replacing it also replaces the caches.
+#[derive(Clone, Default)]
+pub struct AppState(Arc<Mutex<Option<Active>>>);
 
 impl AppState {
-    pub fn new() -> Self {
-        let http_client = reqwest::Client::builder()
-            .cookie_store(false)
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .pool_max_idle_per_host(50)
-            .pool_idle_timeout(Duration::from_secs(90))
-            .tcp_nodelay(true)
-            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .redirect(reqwest::redirect::Policy::default())
-            .build()
-            .expect("Failed to build global HTTP client");
-
-        Self {
-            session_store: Arc::new(DashMap::new()),
-            session_creation_lock: Arc::new(std::sync::Mutex::new(())),
-            http_client,
-            semester_cache: Arc::new(RwLock::new(None)),
-            meta_fetch_lock: Arc::new(Mutex::new(())),
-            compressed_catalog: Arc::new(DashMap::new()),
-            catalog_info_cache: Arc::new(DashMap::new()),
-            semester_locks: Arc::new(DashMap::new()),
-            last_update_request: Arc::new(Mutex::new(None)),
+    fn active(&self) -> std::sync::MutexGuard<'_, Option<Active>> {
+        let mut slot = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(active) = slot.as_ref()
+            && (active.expires <= Instant::now() || active.session.tis.is_expired())
+        {
+            active.session.tis.expire();
+            slot.take();
         }
+        slot
+    }
+
+    pub fn sign_in(&self, client: reqwest::Client, account: String) -> String {
+        let token = Uuid::new_v4().to_string();
+        let session = Arc::new(Session {
+            tis: TisClient::new(client),
+            account,
+            marks: tokio::sync::Mutex::default(),
+            catalog: CatalogCache::default(),
+            enrollment: tokio::sync::Mutex::default(),
+            token: token.clone(),
+        });
+        if let Some(previous) = self.active().replace(Active {
+            session,
+            expires: Instant::now() + SESSION_TTL,
+        }) {
+            previous.session.tis.expire();
+        }
+        token
+    }
+
+    pub fn session(&self, token: &str) -> Option<Arc<Session>> {
+        self.active()
+            .as_ref()
+            .filter(|a| a.session.token == token)
+            .map(|a| a.session.clone())
+    }
+
+    // Bind a native sign-in to the workspace which opened it. Closing the
+    // workspace must not keep the previous user's school session alive.
+    pub fn campus_login(&self) -> std::sync::Weak<Session> {
+        self.active()
+            .as_ref()
+            .map(|a| Arc::downgrade(&a.session))
+            .unwrap_or_default()
+    }
+
+    pub fn renew(&self, token: &str) -> bool {
+        let mut slot = self.active();
+        let Some(a) = slot.as_mut().filter(|a| a.session.token == token) else {
+            return false;
+        };
+        a.expires = Instant::now() + SESSION_TTL;
+        true
+    }
+
+    pub fn sign_out(&self, token: &str) {
+        let mut slot = self.active();
+        if let Some(a) = slot.as_ref().filter(|a| a.session.token == token) {
+            a.session.tis.expire();
+            slot.take();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_expired_session_cannot_be_renewed() {
+        let state = AppState::default();
+        let token = state.sign_in(reqwest::Client::new(), "test".into());
+        state.active().as_mut().unwrap().expires = Instant::now();
+        assert!(!state.renew(&token));
+        assert!(state.session(&token).is_none());
+    }
+
+    #[test]
+    fn an_open_campus_login_cannot_follow_a_change_of_account() {
+        let state = AppState::default();
+        assert!(state.campus_login().upgrade().is_none());
+        let first = state.sign_in(reqwest::Client::new(), "first".into());
+        let login = state.campus_login();
+        let pending = state.session(&first).unwrap();
+        state.sign_in(reqwest::Client::new(), "second".into());
+        assert!(login.upgrade().unwrap().tis.is_expired());
+        drop(pending);
+        assert!(login.upgrade().is_none());
+        let active = state.campus_login().upgrade().unwrap();
+        assert!(!active.tis.is_expired());
+        state.active().as_mut().unwrap().expires = Instant::now();
+        assert!(state.campus_login().upgrade().is_none());
+        assert!(active.tis.is_expired());
+    }
+
+    #[test]
+    fn replacing_the_user_prevents_stale_requests_from_ending_the_new_session() {
+        let state = AppState::default();
+        let first = state.sign_in(reqwest::Client::new(), "test".into());
+        let old = state.session(&first).unwrap();
+        let second = state.sign_in(reqwest::Client::new(), "test".into());
+        assert!(old.tis.is_expired());
+        state.sign_out(&first);
+        assert!(!state.renew(&first));
+        assert!(state.renew(&second));
+        state.sign_out(&second);
+        assert!(state.session(&second).is_none());
     }
 }
