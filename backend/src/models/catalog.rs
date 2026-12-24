@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub const MAX_WEEK: i32 = 30;
+pub const MAX_PERIOD: i32 = 11;
+
 #[derive(Debug, Deserialize)]
 pub struct SemesterRequest {
     pub semester: String,

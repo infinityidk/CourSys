@@ -3,7 +3,6 @@ import type { UserInfoResponse } from './bindings/UserInfoResponse'
 import { marked, type Marks } from './marks.ts'
 import { capacity, forbidden, prerequisiteStatus } from './academic.ts'
 import { createMask, hasConflict } from './utils/bitwise.ts'
-import { isOptionImpossible, type SolverResult } from './utils/solver.ts'
 import { DAYS, formatCredits, formatEra } from './utils/format.ts'
 
 const hideOptions = {
@@ -49,6 +48,7 @@ export function toggleFilter(filters: Filters, key: Facet, id: string): Filters 
 }
 
 export type MatchPinyin = (text: string, query: string) => boolean
+
 export type SearchContext = {
   user: UserInfoResponse
   passed?: Set<string>
@@ -56,7 +56,7 @@ export type SearchContext = {
   blocked?: bigint
   planned?: ReadonlyMap<string, unknown>
   possible?: Set<string>
-  result?: SolverResult
+  solutionMasks?: bigint[]
   pinyin?: MatchPinyin
   marks?: Marks
 }
@@ -66,7 +66,7 @@ export function searchTerms(query: string) {
 }
 
 export function filterCatalog(courses: Course[], search: string, filters: Filters, context: SearchContext) {
-  const { user, passed, selectedMask, blocked = 0n, planned, possible, result, pinyin } = context
+  const { user, passed, selectedMask, blocked = 0n, planned, possible, solutionMasks, pinyin } = context
   const terms = searchTerms(search)
   const hide = new Set(filters.hide)
   const matches = (word: string, value: string | null) => value &&
@@ -99,8 +99,11 @@ export function filterCatalog(courses: Course[], search: string, filters: Filter
         if (!hide.has('selected') && !hide.has('conflict')) return true
         const mask = createMask(slots)
         if (hide.has('selected') && selectedMask && hasConflict(mask, selectedMask)) return false
-        return !hide.has('conflict') || !isOptionImpossible(g.id, mask, blocked, planned?.has(g.id) ?? false,
-          result?.solutions ?? [], possible ?? new Set(), result?.limitReached ?? false)
+        if (!hide.has('conflict')) return true
+        if (hasConflict(mask, blocked)) return false
+        if (!solutionMasks?.length) return true
+        if (planned?.has(g.id)) return possible?.has(g.id) ?? true
+        return solutionMasks.some(solution => !hasConflict(solution, mask))
       })
       if (groups.length) classes.push(groups.length === s.groups.length ? s : { ...s, groups })
     }

@@ -6,6 +6,7 @@ use crate::api::handlers::{
     login::{login_handler, logout_handler, online_handler},
     marks::{mark, marks},
     meta::meta_handler,
+    planner::solve,
     syllabus::{MAX_FILE, preview_doc, save_syllabus, syllabus_handler},
     user::{grades_handler, user_info_handler},
 };
@@ -74,6 +75,7 @@ pub fn create_router(state: AppState) -> Router {
         .merge(
             Router::new()
                 .route("/api/export/planner", post(export_planner_handler))
+                .route("/api/solve", post(solve))
                 .route("/api/export/image", post(export_image_handler))
                 .layer(DefaultBodyLimit::max(1024 * 1024 * 10)),
         )

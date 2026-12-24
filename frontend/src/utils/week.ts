@@ -1,3 +1,4 @@
+import type { CartOption } from '../planner'
 import type { Slot } from '../bindings/Slot'
 
 export type EventItem = {
@@ -28,4 +29,16 @@ export function weekLayout(items: EventItem[], week: number) {
     } else clusters.push({ day, start, end, lessons: [lesson] })
   }
   return clusters
+}
+
+export function optionEvents(option: CartOption, color: number): EventItem[] {
+  const { id, name, classTeacher, groupTeacher, slots, practiceFrom } = option
+  const common = { id, name, color, label: option.section }
+  if (practiceFrom == null || !slots.length) {
+    return [{ ...common, teacher: classTeacher, slots }]
+  }
+  return [
+    { ...common, teacher: classTeacher, label: option.section.split(' 班')[0] + ' 班', slots: slots.slice(0, practiceFrom) },
+    { ...common, teacher: groupTeacher, label: option.section + ' 实践', slots: slots.slice(practiceFrom) },
+  ].filter(item => item.slots.length)
 }

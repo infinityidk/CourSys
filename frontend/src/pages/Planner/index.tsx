@@ -5,7 +5,6 @@ import { useMarks } from '../../useMarks'
 import { distinctCourses, mergeGroups, removeOptions, splitGroup, type Cart, type CartGroup, type CartOption, type EditPlan, type Plan } from '../../planner'
 import { createMask, hasConflict } from '../../utils/bitwise'
 import { DAYS, formatCredits, formatSlot, periodRange } from '../../utils/format'
-import { PAGE_SIZE } from '../../utils/solver'
 import type { useSolver } from '../../useSolver'
 import { Dialog, Empty, ErrorNotice } from '../../ui'
 import BlockedModal from './BlockedModal'
@@ -106,7 +105,7 @@ export default function Planner({ semester, plan, edit, open, mask, options, sol
   const [modal, setModal] = useState<'blocked' | 'preview'>()
   const { cart, blocked, avoidSelected } = plan
   const { result, error, pending } = solver
-  const size = result && result.page * PAGE_SIZE + result.solutions.length
+  const size = result && result.page * result.pageSize + result.solutions.length
   const close = () => setModal(undefined)
 
   return <aside className="planner" aria-label="排课">
@@ -128,7 +127,7 @@ export default function Planner({ semester, plan, edit, open, mask, options, sol
       {options.size > 0 && <button className="btn primary" disabled={!size} onClick={() => setModal('preview')}>
         {pending ? <span className="spinner" /> : <CalendarRange />}
         {size === 0 ? '暂无可行方案' : '预览课表'}
-        {size ? <span className="solution-count">{size}{result?.limitReached && '+'}</span> : null}
+        {size ? <span className="solution-count">{size}{result?.next && '+'}</span> : null}
       </button>}
     </div>
     {modal === 'blocked' && <BlockedModal initial={blocked} onClose={close} onSave={times => { edit({ blocked: times }); close() }} />}

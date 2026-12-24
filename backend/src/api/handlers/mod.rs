@@ -4,6 +4,7 @@ pub mod export;
 pub mod login;
 pub mod marks;
 pub mod meta;
+pub mod planner;
 pub mod schedule;
 pub mod syllabus;
 pub mod user;

@@ -1,4 +1,4 @@
-use crate::models::catalog::Slot;
+use crate::models::catalog::{MAX_PERIOD, MAX_WEEK, Slot};
 use regex::Regex;
 use std::{collections::BTreeMap, sync::LazyLock};
 
@@ -6,8 +6,6 @@ static SLOT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"([0-9单双,\-]+)周\s*[,，]\s*星期([一二三四五六日天])第([0-9]+(?:-[0-9]+)?)节[ \t]*([^<\r\n]*)").unwrap()
 });
 static INFO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"选课要求[:：]\s*([^<]+)").unwrap());
-const MAX_WEEK: i32 = 30;
-const MAX_PERIOD: i32 = 11;
 
 pub fn get_era(code: &str, level: &str) -> String {
     if level == "2" {

@@ -98,15 +98,22 @@ function CatalogTerm({ user, plan, edit, planning, setPlanning, ...term }: Props
   })
   const { cart, blocked, avoidSelected } = plan
   const planned = useMemo(() => optionsIn(cart), [cart])
-  const selectedMask = useMemo(() => createMask(schedule.data?.courses.flatMap(c => c.slots) ?? []), [schedule.data])
-  const blockedMask = useMemo(() => createMask(blocked) | (avoidSelected ? selectedMask : 0n), [avoidSelected, selectedMask, blocked])
-  const solver = useSolver(cart, blockedMask, marks.index, !avoidSelected || !!schedule.data)
+  const selected = useMemo(() => schedule.data?.courses.flatMap(c => c.slots) ?? [], [schedule.data])
+  const selectedMask = useMemo(() => createMask(selected), [selected])
+  const unavailable = useMemo(() => avoidSelected ? [...blocked, ...selected] : blocked, [avoidSelected, selected, blocked])
+  const blockedMask = useMemo(() => createMask(unavailable), [unavailable])
+  const solver = useSolver(cart, unavailable, marks.index, !marks.loading && (!avoidSelected || !!schedule.data))
   const checkPlan = hidden.includes('conflict')
-  const result = checkPlan ? solver.complete : undefined
+  const complete = checkPlan ? solver.complete : undefined
   const possible = checkPlan ? solver.possible : undefined
+  const solutionMasks = useMemo(() => {
+    if (!complete?.length) return
+    const masks = new Map(Array.from(planned, ([id, o]) => [id, createMask(o.slots)]))
+    return complete.map(ids => ids.reduce((mask, id) => mask | masks.get(id)!, 0n))
+  }, [complete, planned])
   const { courses: found, unchecked } = useMemo(() => filterCatalog(courses, keyword, filters, {
-    user, passed, selectedMask, planned, possible, result, marks: marks.index, blocked: blockedMask, pinyin: pinyin.data,
-  }), [courses, keyword, filters, user, passed, selectedMask, planned, possible, result, marks.index, blockedMask, pinyin.data])
+    user, passed, selectedMask, planned, possible, solutionMasks, marks: marks.index, blocked: blockedMask, pinyin: pinyin.data,
+  }), [courses, keyword, filters, user, passed, selectedMask, planned, possible, solutionMasks, marks.index, blockedMask, pinyin.data])
   const active = Object.values(filters).flat().length
   const [limit, setLimit] = useState(40)
   function resetList() {
@@ -177,7 +184,7 @@ function CatalogTerm({ user, plan, edit, planning, setPlanning, ...term }: Props
             {!!catalog.data?.omitted && <span className="muted">{catalog.data.omitted} 条教学班记录无法识别</span>}
             {!!unchecked && <span className="muted">{unchecked} 门先修待核对</span>}
             {checkPlan && solver.pending && <span className="muted">计算排课中</span>}
-            {checkPlan && solver.result && !result && <span className="muted">仅隐藏已确认冲突的班组</span>}
+            {checkPlan && solver.result && !complete && <span className="muted">仅隐藏已确认冲突的班组</span>}
             {catalog.data && !found.length && <div className="panel">
               {courses.length ? <Empty title="没有匹配的课程">
                 <button className="link" onClick={() => { setSearch(''); apply({}) }}>清除搜索和筛选</button>

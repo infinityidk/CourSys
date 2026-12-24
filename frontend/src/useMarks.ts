@@ -24,7 +24,7 @@ export function useTeacherMarks() {
     onSuccess: data => cache.setQueryData(queryKey, data),
   })
   return {
-    list, index, toggle: save.mutate, busy: !query.isSuccess || save.isPending,
+    list, index, toggle: save.mutate, loading: query.isPending, busy: !query.isSuccess || save.isPending,
     error: query.error ?? save.error, retry: query.isError ? query.refetch : undefined,
   }
 }

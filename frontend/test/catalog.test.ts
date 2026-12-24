@@ -76,3 +76,23 @@ test('multi-word queries must match one section and practice group, regardless o
   assert.equal(find('张 刘').courses.length, 0)
   assert.equal(find('魏 杨').courses.length, 0)
 })
+
+test('an incomplete or empty result never rules out individual options', () => {
+  const query = { hide: ['conflict'] }
+  const planned = new Map([['CS203-A', true]])
+  for (const solutionMasks of [undefined, []]) {
+    const filtered = find('CS203', query, { planned, solutionMasks })
+    assert.equal(filtered.courses[0].classes[0].groups.length, 2)
+  }
+})
+
+test('a complete plan checks cart membership and conflicts for outside courses', () => {
+  const query = { hide: ['conflict'] }
+  const planned = new Map([['CS203-A', true], ['CS203-B', true]])
+  const possible = new Set(['CS203-B'])
+  const context = { planned, possible, solutionMasks: [createMask(intro.slots)] }
+  const filtered = find('CS203', query, context).courses
+  assert.deepEqual(filtered[0].classes[0].groups.map(g => g.id), ['CS203-B'])
+  assert.equal(find('张老师', query, { solutionMasks: context.solutionMasks }).courses.length, 0)
+  assert.equal(find('MA213', query, context).courses.length, 1)
+})
