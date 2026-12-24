@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.1.0](https://github.com/infinityidk/CourSys/compare/v2.0.0...v2.1.0) (2026-12-24)
+
+
+### Features
+
+* connect Codex to CourSys through a local MCP server ([6802500](https://github.com/infinityidk/CourSys/commit/6802500ce9e65b067db583690726e123d54c5543))
+
+
+### Bug Fixes
+
+* avoid unnecessary horizontal scrolling in the course catalog ([5452034](https://github.com/infinityidk/CourSys/commit/5452034582872a728faced3b4b62760e61aed6f4))
+* retry transient TIS heartbeat failures before warning users ([4ffc345](https://github.com/infinityidk/CourSys/commit/4ffc345f26a096b4beb46e536b547ad9da6555b9))
+
+
+### Dependencies
+
+* bump zip from 4.6.1 to 9.0.5 ([641db91](https://github.com/infinityidk/CourSys/commit/641db9158711fee91dc26017ffd249200e2a3625))
+
 ## [2.0.0](https://github.com/infinityidk/CourSys/compare/v1.2.1...v2.0.0) (2026-12-20)
 
 
