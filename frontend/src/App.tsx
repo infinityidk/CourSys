@@ -1,7 +1,7 @@
 import { Activity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleUserRound, LogOut } from 'lucide-react'
-import { ApiError, loadSession, post, type Account } from './api'
+import { ApiError, keepAlive, loadSession, post, type Account } from './api'
 import { Brand, Dialog, ErrorNotice, Loading, ThemeSwitch } from './ui'
 import { emptyPlan, type Plan } from './planner'
 import { levelName, semesterOptions } from './utils/format'
@@ -46,19 +46,7 @@ function Workspace({ account, exit }: { account: Account, exit: Exit }) {
     window.ipc?.postMessage(JSON.stringify({ action: 'reset' }))
   }, [])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    const timer = window.setInterval(async () => {
-      try {
-        await post('/online', undefined, controller.signal)
-        setOffline(false)
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 401) exit('登录已过期，请重新登录')
-        else setOffline(true)
-      }
-    }, 290_000)
-    return () => { controller.abort(); clearInterval(timer) }
-  }, [exit])
+  useEffect(() => keepAlive(setOffline, exit), [exit])
 
   useLayoutEffect(() => {
     window.scrollTo(0, scroll.current[tab] ?? 0)

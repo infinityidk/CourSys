@@ -79,3 +79,26 @@ export function gradesQuery(level: string) {
     staleTime: 300_000,
   })
 }
+
+// Never overlap heartbeats. Verify one transient failure before displaying a
+// warning and check more frequently until TIS responds again.
+export function keepAlive(setOffline: (value: boolean) => void, exit: (reason: string) => void) {
+  const controller = new AbortController()
+  const interval = 290_000
+  let failures = 0
+  let timer = setTimeout(check, interval)
+  async function check() {
+    try {
+      await post('/online', undefined, controller.signal)
+      if (controller.signal.aborted) return
+      failures = 0
+      setOffline(false)
+    } catch (error) {
+      if (controller.signal.aborted) return
+      if (error instanceof ApiError && error.status === 401) return exit('登录已过期，请重新登录')
+      if (++failures >= 2) setOffline(true)
+    }
+    timer = setTimeout(check, failures === 0 ? interval : failures === 1 ? 5000 : 30_000)
+  }
+  return () => { controller.abort(); clearTimeout(timer) }
+}
