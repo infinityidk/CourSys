@@ -4,6 +4,16 @@ use reqwest::{Response, StatusCode, Url, header::LOCATION};
 use std::cell::Cell;
 
 pub const SITE: &str = "https://ncesnext.com";
+// A completed navigation alone doesn't mean the NCES app has loaded its account.
+// Return only a status, never the identity or any contents of a sign-in form.
+pub const ACCOUNT_STATE: &str = r#"(doc => {
+  if (doc.location.origin !== 'https://ncesnext.com') return null
+  if (/anubis|making sure you.re not a bot|安全验证/i.test(doc.title)) return 'verify'
+  const header = doc.querySelector('header.app-header .nav-account')
+  if (!header) return null
+  return header.querySelector('.user-menu-button') ? 'member' : 'login'
+})"#;
+
 const PROVIDER: &str = "cra-cas-proxy-direct";
 const SERVICE: &str = "https://cas-proxy.cra.moe/callback";
 
@@ -27,8 +37,10 @@ pub fn browsing(url: &Url) -> bool {
 
 pub fn destination(code: &str, sign_in: bool) -> Url {
     let mut search = Url::parse(SITE).unwrap();
-    search.set_path("/search/");
-    search.query_pairs_mut().append_pair("q", code);
+    if !code.is_empty() {
+        search.set_path("/search/");
+        search.query_pairs_mut().append_pair("q", code);
+    }
     if !sign_in {
         return search;
     }
@@ -132,6 +144,16 @@ mod tests {
     const AUTHORIZE: &str = "https://cas-proxy.cra.moe/authorize";
     const SCHOOL: &str =
         "https://cas.sustech.edu.cn/cas/login?service=https%3A%2F%2Fcas-proxy.cra.moe%2Fcallback";
+
+    #[test]
+    fn mcp_sign_in_returns_to_the_nces_homepage() {
+        let entry = destination("", true);
+        assert_eq!(entry.path(), "/api/v1/auth/oauth/cra");
+        let (_, next) = entry.query_pairs().find(|(key, _)| key == "next").unwrap();
+        assert_eq!(next, "/");
+        assert!(browsing(&entry.join(&next).unwrap()));
+        assert!(!browsing(&entry.join("/signin").unwrap()));
+    }
 
     #[test]
     fn returns_to_the_exact_course_search_in_both_modes() {

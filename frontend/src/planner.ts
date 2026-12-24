@@ -2,7 +2,7 @@ import type { Class } from './bindings/Class'
 import type { Course } from './bindings/Course'
 import type { Group } from './bindings/Group'
 import type { Slot } from './bindings/Slot'
-import { PERIODS, WEEKS } from './utils/bitwise.ts'
+import { createMask, hasConflict, PERIODS, WEEKS } from './utils/bitwise.ts'
 import { groupLabel } from './utils/format.ts'
 
 export interface CartOption {
@@ -159,4 +159,25 @@ export function readPlan(value: unknown, semester: string): Plan {
     groups[id] = { id, name: group.name, target: group.target, options: group.options }
   }
   return { cart: groups, blocked, avoidSelected }
+}
+
+// Admit only sections resolved from the current semester's catalog. Keep
+// the model out of the trusted course data and the editable draft.
+export function previewOptions(ids: string[], courses: Course[], existing: { code: string, slots: Slot[] }[]) {
+  const wanted = new Set(ids)
+  if (!ids.length || wanted.size !== ids.length) return
+  const found = new Map<string, CartOption>()
+  const codes = new Set(existing.map(c => c.code))
+  let used = createMask(existing.flatMap(c => c.slots))
+  for (const course of courses) for (const section of course.classes) for (const group of section.groups) {
+    if (!wanted.has(group.id)) continue
+    if (found.has(group.id) || section.restricted || codes.has(course.code)) return
+    const option = cartOption(course, section, group)
+    const mask = createMask(option.slots)
+    if (!mask || hasConflict(mask, used)) return
+    used |= mask
+    codes.add(course.code)
+    found.set(group.id, option)
+  }
+  if (ids.length === found.size) return ids.map(id => found.get(id)!)
 }

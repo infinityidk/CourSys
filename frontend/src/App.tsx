@@ -3,11 +3,14 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQuery, 
 import { CircleUserRound, LogOut } from 'lucide-react'
 import { ApiError, keepAlive, loadSession, post, type Account } from './api'
 import { Brand, Dialog, ErrorNotice, Loading, ThemeSwitch } from './ui'
-import { emptyPlan, type Plan } from './planner'
+import { addOptions, emptyPlan, type CartOption, type Plan } from './planner'
+import type { AgentPlan } from './bindings/AgentPlan'
 import { levelName, semesterOptions } from './utils/format'
 import Login from './pages/Login'
+import AgentSettings from './AgentSettings'
 import UpdateBanner from './UpdateBanner'
 
+const AgentPreview = lazy(() => import('./pages/Planner/AgentPreview'))
 const Timetable = lazy(() => import('./pages/Timetable'))
 const Catalog = lazy(() => import('./pages/Catalog'))
 const Grades = lazy(() => import('./pages/Grades'))
@@ -27,6 +30,8 @@ function Workspace({ account, exit }: { account: Account, exit: Exit }) {
   const scroll = useRef<Partial<Record<Tab, number>>>({})
   const [timetable, setTimetable] = useState(current)
   const [catalog, setCatalog] = useState(current)
+  const [preview, setPreview] = useState<AgentPlan>()
+  const [showPlanner, setShowPlanner] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, Plan>>({})
   const [profile, setProfile] = useState(false)
   const [logout, setLogout] = useState(false)
@@ -37,13 +42,19 @@ function Workspace({ account, exit }: { account: Account, exit: Exit }) {
   const plan = drafts[catalog] ?? emptyPlan
   const planning = {
     semester: catalog, semesters, plan,
-    onSemester: setCatalog,
+    onSemester: setCatalog, planning: showPlanner, setPlanning: setShowPlanner,
     edit: (change: Partial<Plan>) => setDrafts(all => ({ ...all, [catalog]: { ...(all[catalog] ?? emptyPlan), ...change } })),
   }
   const hasDraft = Object.values(drafts).some(p => p.blocked.length || Object.keys(p.cart).length)
 
   useEffect(() => () => {
     window.ipc?.postMessage(JSON.stringify({ action: 'reset' }))
+  }, [])
+
+  useEffect(() => {
+    const receive = (event: Event) => setPreview((event as CustomEvent<AgentPlan>).detail)
+    window.addEventListener('coursys-preview', receive)
+    return () => window.removeEventListener('coursys-preview', receive)
   }, [])
 
   useEffect(() => keepAlive(setOffline, exit), [exit])
@@ -56,6 +67,17 @@ function Workspace({ account, exit }: { account: Account, exit: Exit }) {
     if (tab === next) return
     scroll.current[tab] = window.scrollY
     setVisited([...visited.filter(id => id !== next), next])
+  }
+
+  function acceptPreview({ semester, avoidSelected }: AgentPlan, options: CartOption[]) {
+    setDrafts(all => {
+      const draft = all[semester] ?? { ...emptyPlan, avoidSelected }
+      return { ...all, [semester]: { ...draft, cart: addOptions(draft.cart, options) } }
+    })
+    setCatalog(semester)
+    setShowPlanner(true)
+    navigate('schedule')
+    setPreview(undefined)
   }
 
   async function signOut() {
@@ -82,6 +104,7 @@ function Workspace({ account, exit }: { account: Account, exit: Exit }) {
         </nav>
         <div className="account-tools">
           <UpdateBanner />
+          <AgentSettings />
           <ThemeSwitch />
           <button className="icon-btn" title="个人信息" aria-label="个人信息" onClick={() => setProfile(true)}><CircleUserRound /></button>
         </div>
@@ -93,10 +116,13 @@ function Workspace({ account, exit }: { account: Account, exit: Exit }) {
         <Suspense fallback={<Loading />}>
           {id === 'timetable' && <Timetable user={user} semester={timetable} semesters={semesters} onSemester={setTimetable} />}
           {id === 'grades' && <Grades level={user.level} />}
-          {id === 'schedule' && <Catalog {...planning} user={user} />}
+          {id === 'schedule' && <Catalog key={catalog} {...planning} user={user} />}
         </Suspense>
       </main>
     </Activity>)}
+    {preview && <Suspense fallback={null}>
+      <AgentPreview key={preview.planId} plan={preview} onAccept={acceptPreview} onClose={() => setPreview(undefined)} />
+    </Suspense>}
     {profile && <Dialog title="个人信息" busy={leaving} onClose={() => setProfile(false)}>
       <dl className="facts">
         <div><dt>年级</dt><dd>{user.grade ? user.grade + ' 级' : '—'}</dd></div>

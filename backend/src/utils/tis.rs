@@ -27,6 +27,8 @@ impl std::error::Error for TisError {}
 pub struct TisClient {
     client: Client,
     expired: AtomicBool,
+    #[cfg(test)]
+    pub test_origin: std::sync::OnceLock<String>,
 }
 
 impl TisClient {
@@ -34,6 +36,8 @@ impl TisClient {
         Self {
             client,
             expired: AtomicBool::new(false),
+            #[cfg(test)]
+            test_origin: Default::default(),
         }
     }
 
@@ -46,12 +50,20 @@ impl TisClient {
         TisError::Expired
     }
 
+    fn origin(&self) -> &str {
+        #[cfg(test)]
+        if let Some(origin) = self.test_origin.get() {
+            return origin;
+        }
+        TIS
+    }
+
     pub fn post(&self, path: &str) -> RequestBuilder {
-        self.client.post(format!("{TIS}{path}"))
+        self.client.post(format!("{}{path}", self.origin()))
     }
 
     pub fn get(&self, path: &str) -> RequestBuilder {
-        self.client.get(format!("{TIS}{path}"))
+        self.client.get(format!("{}{path}", self.origin()))
     }
 
     // Continue the user-selected CAS flow in the same school client. Leave

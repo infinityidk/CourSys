@@ -58,12 +58,7 @@ function EnrollmentTimes({ schedule }: { schedule: Schedule }) {
   </>
 }
 
-export default function Catalog(props: Props) {
-  const [planning, setPlanning] = useState(false)
-  return <CatalogTerm key={props.semester} {...props} planning={planning} setPlanning={setPlanning} />
-}
-
-function CatalogTerm({ user, plan, edit, planning, setPlanning, ...term }: Props & {
+export default function Catalog({ user, plan, edit, planning, setPlanning, ...term }: Props & {
   planning: boolean, setPlanning: (value: boolean) => void
 }) {
   const { semester } = term

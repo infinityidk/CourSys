@@ -14,10 +14,14 @@ fn default_semester(year: i32, month: u32) -> String {
     format!("{start}-{}{term}", start + 1)
 }
 
-pub async fn meta_handler(_auth: AuthSession) -> Json<MetaResponse> {
+pub fn current_semester() -> String {
     let today = Utc::now().with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap());
+    default_semester(today.year(), today.month())
+}
+
+pub async fn meta_handler(_auth: AuthSession) -> Json<MetaResponse> {
     Json(MetaResponse {
-        current_semester: default_semester(today.year(), today.month()),
+        current_semester: current_semester(),
     })
 }
 

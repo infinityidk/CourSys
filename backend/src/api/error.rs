@@ -7,7 +7,8 @@ use axum::{
 
 pub struct AppError {
     status: StatusCode,
-    message: String,
+    pub(crate) message: String,
+    pub(crate) retry_after_seconds: Option<u64>,
 }
 
 impl AppError {
@@ -15,11 +16,20 @@ impl AppError {
         Self {
             status,
             message: message.to_string(),
+            retry_after_seconds: None,
         }
     }
 
     pub fn bad_request(message: &str) -> Self {
         Self::new(StatusCode::BAD_REQUEST, message)
+    }
+
+    pub fn rate_limited(message: &str, wait: u64) -> Self {
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            message: message.into(),
+            retry_after_seconds: Some(wait),
+        }
     }
 
     pub fn expired() -> Self {

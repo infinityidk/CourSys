@@ -1,4 +1,7 @@
-use crate::services::catalog_service::CatalogCache;
+use crate::{
+    agent::{Agent, Desktop},
+    services::catalog_service::CatalogCache,
+};
 use crate::{
     models::user::UserInfoResponse, services::academic::fetch_user_info, utils::tis::TisClient,
 };
@@ -11,6 +14,7 @@ use uuid::Uuid;
 pub const SESSION_TTL: Duration = Duration::from_hours(8);
 
 pub struct Session {
+    pub agent: Agent,
     profile: tokio::sync::OnceCell<UserInfoResponse>,
     pub tis: TisClient,
     pub account: String,
@@ -27,7 +31,7 @@ struct Active {
 
 // A desktop window owns at most one session. Replacing it also replaces the caches.
 #[derive(Clone, Default)]
-pub struct AppState(Arc<Mutex<Option<Active>>>);
+pub struct AppState(Arc<Mutex<Option<Active>>>, Option<Arc<Desktop>>);
 
 impl Session {
     pub async fn profile(&self) -> anyhow::Result<&UserInfoResponse> {
@@ -35,9 +39,28 @@ impl Session {
             .get_or_try_init(|| fetch_user_info(&self.tis))
             .await
     }
+
+    fn close(&self) {
+        self.tis.expire();
+        self.agent.close();
+    }
 }
 
 impl AppState {
+    pub fn new(desktop: Option<Arc<Desktop>>) -> Self {
+        Self(Default::default(), desktop)
+    }
+
+    pub fn current_session(&self) -> Option<Arc<Session>> {
+        self.active().as_ref().map(|a| a.session.clone())
+    }
+
+    pub fn shutdown(&self) {
+        if let Some(active) = self.active().take() {
+            active.session.close();
+        }
+    }
+
     fn active(&self) -> std::sync::MutexGuard<'_, Option<Active>> {
         let mut slot = self
             .0
@@ -46,16 +69,21 @@ impl AppState {
         if let Some(active) = slot.as_ref()
             && (active.expires <= Instant::now() || active.session.tis.is_expired())
         {
-            active.session.tis.expire();
+            active.session.close();
             slot.take();
         }
         slot
     }
 
     pub fn sign_in(&self, client: reqwest::Client, account: String) -> String {
+        let mut slot = self.active();
+        if let Some(previous) = slot.take() {
+            previous.session.close();
+        }
         let token = Uuid::new_v4().to_string();
         let session = Arc::new(Session {
             profile: Default::default(),
+            agent: Agent::new(self.1.clone(), &account),
             tis: TisClient::new(client),
             account,
             marks: tokio::sync::Mutex::default(),
@@ -63,12 +91,10 @@ impl AppState {
             enrollment: tokio::sync::Mutex::default(),
             token: token.clone(),
         });
-        if let Some(previous) = self.active().replace(Active {
+        *slot = Some(Active {
             session,
             expires: Instant::now() + SESSION_TTL,
-        }) {
-            previous.session.tis.expire();
-        }
+        });
         token
     }
 
@@ -100,7 +126,7 @@ impl AppState {
     pub fn sign_out(&self, token: &str) {
         let mut slot = self.active();
         if let Some(a) = slot.as_ref().filter(|a| a.session.token == token) {
-            a.session.tis.expire();
+            a.session.close();
             slot.take();
         }
     }

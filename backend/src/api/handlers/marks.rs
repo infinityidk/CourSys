@@ -1,8 +1,6 @@
 use crate::api::{error::AppError, extractor::AuthSession};
 use axum::{Json, http::StatusCode};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -14,9 +12,9 @@ use uuid::Uuid;
 #[derive(Clone, Debug, Deserialize, Serialize, TS, PartialEq, Eq)]
 #[ts(export, export_to = "../../frontend/src/bindings/TeacherMark.ts")]
 pub struct TeacherMark {
-    code: String,
+    pub code: String,
     name: String,
-    teacher: String,
+    pub teacher: String,
 }
 
 #[derive(Deserialize)]
@@ -27,7 +25,7 @@ pub struct MarkChange {
 }
 
 pub fn account_key(username: &str) -> String {
-    URL_SAFE_NO_PAD.encode(Sha256::digest(username.trim().to_lowercase().as_bytes()))
+    crate::utils::fingerprint(&username.trim().to_lowercase())
 }
 
 fn path(account: &str) -> Result<PathBuf, AppError> {

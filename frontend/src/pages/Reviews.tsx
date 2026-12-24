@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, Eye, University } from 'lucide-react'
 import { Dialog, Empty, Loading } from '../ui'
+import type { ReviewStatus } from '../api'
+import type { ReviewMode as Mode } from '../bindings/ReviewMode'
 import './reviews.css'
 
-type Mode = 'guest' | 'campus'
 type Props = { code: string, close: () => void }
-type Status = { host: string, state: 'loading' | 'ready' | 'failed' | 'blocked' }
 
-function ReviewPanel({ code, close, mode }: Props & { mode: Mode }) {
+// Without a course code, attach to the sign-in already running in the native view.
+export function ReviewPanel({ code, close, mode, host = '' }: { code?: string, mode: Mode, host?: string, close: () => void }) {
   const frame = useRef<HTMLDivElement>(null)
-  const [status, setStatus] = useState<Status>({ host: '', state: 'loading' })
+  const [status, setStatus] = useState<ReviewStatus>({ host, state: code ? 'loading' : 'ready' })
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -18,7 +19,7 @@ function ReviewPanel({ code, close, mode }: Props & { mode: Mode }) {
     const el = frame.current!
     let opened = false
     function message(event: Event) {
-      setStatus((event as CustomEvent<Status>).detail)
+      setStatus((event as CustomEvent<ReviewStatus>).detail)
     }
     const sync = () => {
       const box = el.getBoundingClientRect()
@@ -27,7 +28,7 @@ function ReviewPanel({ code, close, mode }: Props & { mode: Mode }) {
         left: Math.round(box.left), right: Math.round(innerWidth - box.right),
         top: Math.round(box.top), bottom: Math.round(innerHeight - box.bottom),
       }
-      ipc.postMessage(JSON.stringify(opened ? { action: 'resize', insets } : { action: 'open', mode, code, insets }))
+      ipc.postMessage(JSON.stringify(code && !opened ? { action: 'open', mode, code, insets } : { action: 'resize', insets }))
       opened = true
     }
     window.addEventListener('coursys-review', message)
@@ -39,13 +40,13 @@ function ReviewPanel({ code, close, mode }: Props & { mode: Mode }) {
       observer.disconnect()
       window.removeEventListener('resize', sync)
       window.removeEventListener('coursys-review', message)
-      if (opened) ipc.postMessage(JSON.stringify({ action: 'close' }))
+      if (code && opened) ipc.postMessage(JSON.stringify({ action: 'close' }))
     }
   }, [code, mode, attempt])
 
   const signingIn = status.host && status.host !== 'ncesnext.com'
   const notice = status.state === 'blocked' ? <span className="muted" role="status">此链接不属于 NCES</span> : undefined
-  return <Dialog title="课程评价" subtitle={signingIn ? status.host : undefined} size="review-panel" tools={notice} onClose={close}>
+  return <Dialog title={code ? "课程评价" : "登录 NCES"} subtitle={signingIn ? status.host : undefined} size="review-panel" tools={notice} onClose={close}>
     <div className="review-surface" ref={frame}>
       {!window.ipc ? <Empty title="请在 CourSys 桌面应用中查看评价" /> :
         status.state === 'failed' ? <Empty title="暂时无法打开 NCES">

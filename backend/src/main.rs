@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod agent;
 mod api;
 #[cfg(target_os = "linux")]
 mod desktop;
@@ -82,18 +83,19 @@ async fn main() -> std::process::ExitCode {
         }
         desktop::init();
     }
-    let state = AppState::default();
-
-    let app = api::router::create_router(state.clone()).fallback(serve_fallback);
-
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
+    let mut event_loop = EventLoopBuilder::<reviews::Event>::with_user_event().build();
+    let agent_events = event_loop.create_proxy();
+    let state = AppState::new(agent::Desktop::new(port, move |event| {
+        agent_events.send_event(event).is_ok()
+    }));
+    let app = api::router::create_router(state.clone()).fallback(serve_fallback);
 
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
 
-    let mut event_loop = EventLoopBuilder::<reviews::Event>::with_user_event().build();
     // A GTK screen can report -1 for unknown DPI, which WebKit treats as a negative zoom.
     #[cfg(target_os = "linux")]
     if let Some(screen) = gtk::gdk::Screen::default()
@@ -178,7 +180,8 @@ async fn main() -> std::process::ExitCode {
             }
             tao::event::Event::UserEvent(command) => {
                 match command {
-                    reviews::Event::Open {
+                    reviews::Event::Connect
+                    | reviews::Event::Open {
                         mode: reviews::Mode::Campus,
                         ..
                     } => campus = state.campus_login(),
@@ -196,6 +199,7 @@ async fn main() -> std::process::ExitCode {
             _ => {}
         }
     });
+    state.shutdown();
     std::process::ExitCode::from(status as u8)
 }
 

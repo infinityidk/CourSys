@@ -56,6 +56,53 @@ export async function loadSession(signal: AbortSignal) {
 }
 export type Account = Awaited<ReturnType<typeof loadSession>>
 
+type CampusStatus = { state: 'interactive' | 'signed-in' | 'failed' | 'cancelled', host?: string }
+export type ReviewStatus = {
+  state: CampusStatus['state'] | 'loading' | 'ready' | 'blocked' | 'prompt' | 'guest' | 'reconnect'
+  host: string
+}
+
+// The native view follows the same CAS flow as a course. Show it only if
+// navigation settles on a page that still needs the user's attention.
+export function connectCampus(update: (state: CampusStatus) => void) {
+  const ipc = window.ipc
+  if (!ipc) return
+  let visible = false
+  let finished = false
+  let reveal: ReturnType<typeof setTimeout> | undefined
+  const deadline = setTimeout(() => update({ state: 'failed' }), 30_000)
+  const show = (host: string) => {
+    clearTimeout(deadline)
+    visible = true
+    update({ state: 'interactive', host })
+  }
+  function message(event: Event) {
+    const { host, state } = (event as CustomEvent<ReviewStatus>).detail
+    if (!visible && (state === 'prompt' || state === 'guest')) {
+      // Allow transient redirects and the initial guest header to settle.
+      reveal ??= setTimeout(() => show(host), state === 'guest' ? 4000 : 700)
+      return
+    }
+    clearTimeout(reveal)
+    reveal = undefined
+    if (state === 'signed-in' || state === 'cancelled') {
+      finished = true
+      update({ state })
+    } else if (state === 'failed' || state === 'blocked') update({ state: 'failed' })
+    else if (!visible && state === 'interactive') show(host)
+  }
+  window.addEventListener('coursys-review', message)
+  ipc.postMessage(JSON.stringify({ action: 'connect' }))
+  const poll = setInterval(() => ipc.postMessage(JSON.stringify({ action: 'probe' })), 300)
+  return () => {
+    clearTimeout(deadline)
+    clearTimeout(reveal)
+    clearInterval(poll)
+    window.removeEventListener('coursys-review', message)
+    if (!finished) ipc.postMessage(JSON.stringify({ action: 'cancel' }))
+  }
+}
+
 export function scheduleQuery(semester: string) {
   return queryOptions({
     queryKey: ['schedule', semester],

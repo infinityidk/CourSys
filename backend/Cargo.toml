@@ -19,25 +19,35 @@ dashmap = "6.2.1"
 dirs = "7.0.0"
 docboss-doc = "0.3.0"
 docboss-output = { version = "0.3.0", default-features = false }
+dom_query = "0.30.1"
 futures = "0.3.33"
 itertools = "0.16.0"
+lopdf = { version = "0.48", default-features = false }
 mime_guess = "2.0.5"
+quick-xml = "0.41"
 regex = "1.13.1"
 reqwest = { version = "0.13.4", features = ["json", "cookies", "query", "form", "stream"] }
 rfd = "0.18.0"
+rmcp = { version = "3.17", default-features = false, features = ["macros", "transport-streamable-http-server"] }
 rust-embed = "8.12.0"
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = "1.0.151"
 sha2 = "0.11.0"
 tao = "0.37.3"
+tempfile = "3.27"
 tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "net", "time", "sync", "fs"] }
-tower-http = { version = "0.7.0", features = ["compression-gzip", "timeout"] }
+tokio-util = "0.7.18"
+toml_edit = "0.25"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7.0", features = ["compression-gzip", "timeout", "limit"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 ts-rs = { version = "12.0.1", default-features = false }
+unicode-normalization = "0.1.26"
 uuid = { version = "1.24.0", features = ["v4"] }
 webbrowser = "1.2.4"
 wry = "0.57.4"
+zip = { version = "4.6.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18.2"

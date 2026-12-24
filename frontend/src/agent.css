@@ -1,0 +1,10 @@
+.agent-button { gap: 4px; padding-inline: 8px; font-weight: 600; font-size: 12px; }
+.agent-button.enabled { color: var(--good); background: var(--good-bg); }
+.agent-button.warning { color: var(--warn); background: var(--warn-bg); }
+.agent-option { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.agent-option strong { font-weight: 600; }
+.agent-switch { background: var(--soft); border-radius: 20px; padding: 3px; width: 42px; flex: none; }
+.agent-switch span { display: block; width: 18px; height: 18px; border-radius: 50%; background: white; }
+.agent-switch[aria-checked=true] { background: var(--good); }
+.agent-switch[aria-checked=true] span { margin-left: auto; }
+.agent-switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }

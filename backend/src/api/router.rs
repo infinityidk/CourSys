@@ -56,6 +56,10 @@ async fn require_expected_local_origin(request: Request, next: Next) -> Response
 
 pub fn create_router(state: AppState) -> Router {
     Router::new()
+        .route(
+            "/api/agent",
+            get(crate::agent::status).post(crate::agent::toggle),
+        )
         .route("/api/logout", post(logout_handler))
         .route("/api/select", post(select_handler))
         .route("/api/quit", post(quit_handler))
@@ -86,6 +90,11 @@ pub fn create_router(state: AppState) -> Router {
                 .layer(DefaultBodyLimit::max(MAX_FILE)),
         )
         .route_layer(middleware::from_fn(require_expected_local_origin))
+        .route(
+            "/mcp",
+            post(crate::agent::serve)
+                .layer(tower_http::limit::RequestBodyLimitLayer::new(128 * 1024)),
+        )
         .layer(TimeoutLayer::with_status_code(
             StatusCode::GATEWAY_TIMEOUT,
             Duration::from_mins(10),
