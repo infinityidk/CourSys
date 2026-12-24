@@ -4,14 +4,14 @@ use crate::{
         grade::{GradeRequest, GradesResponse},
         user::UserInfoResponse,
     },
-    services::academic::{fetch_grades, fetch_user_info},
+    services::academic::fetch_grades,
 };
 use axum::{Json, extract::Query};
 
 pub async fn user_info_handler(
     AuthSession(session): AuthSession,
 ) -> Result<Json<UserInfoResponse>, AppError> {
-    Ok(Json(fetch_user_info(&session.tis).await?))
+    Ok(Json(session.profile().await?.clone()))
 }
 
 pub async fn grades_handler(

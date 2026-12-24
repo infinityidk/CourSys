@@ -5,16 +5,22 @@ use crate::{
     utils::tis::split_semester,
 };
 use axum::{Json, extract::Query, http::StatusCode};
+use std::sync::Arc;
 
 pub async fn catalog_handler(
     AuthSession(session): AuthSession,
     Query(payload): Query<SemesterRequest>,
-) -> Result<Json<CatalogResponse>, AppError> {
+) -> Result<Json<Arc<CatalogResponse>>, AppError> {
     split_semester(&payload.semester).ok_or_else(|| AppError::bad_request("学期格式有误"))?;
     Ok(Json(
         session
             .catalog
-            .courses(&session.tis, &payload.semester)
+            .courses(
+                &session.tis,
+                session.profile().await?,
+                &payload.semester,
+                true,
+            )
             .await?,
     ))
 }

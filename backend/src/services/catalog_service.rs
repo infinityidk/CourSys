@@ -1,5 +1,6 @@
 use crate::{
     models::catalog::{CatalogResponse, Class, Course, Group, RawCourse},
+    models::user::UserInfoResponse,
     services::prerequisites::{Clauses, Prerequisites, fetch_dependency_tree},
     utils::{
         parser::{get_era, parse_course_sequence, parse_info, parse_slots},
@@ -17,10 +18,17 @@ use tokio::sync::{Mutex, OnceCell, RwLock};
 
 #[derive(Default)]
 pub struct CatalogCache {
+    recent: Mutex<Option<Snapshot>>,
     terms: DashMap<String, HashMap<String, String>>,
     prerequisites: OnceCell<RwLock<Prerequisites>>,
     // Concurrent requests for the same course share one lookup, even across terms.
     lookups: DashMap<String, Arc<Mutex<Option<Instant>>>>,
+}
+
+struct Snapshot {
+    semester: String,
+    fetched: Instant,
+    data: Arc<CatalogResponse>,
 }
 
 pub enum Lookup {
@@ -33,10 +41,22 @@ impl CatalogCache {
     pub async fn courses(
         &self,
         tis: &TisClient,
+        user: &UserInfoResponse,
         semester: &str,
-    ) -> anyhow::Result<CatalogResponse> {
+        refresh: bool,
+    ) -> anyhow::Result<Arc<CatalogResponse>> {
         let (year, season) =
             split_semester(semester).ok_or_else(|| anyhow::anyhow!("Invalid semester"))?;
+        // Share one recent catalog across a chain of tools. A desktop refresh
+        // still goes to TIS, even when the previous query is only seconds old.
+        let mut recent = self.recent.lock().await;
+        if !refresh
+            && let Some(snapshot) = recent.as_ref()
+            && snapshot.semester == semester
+            && snapshot.fetched.elapsed() < Duration::from_secs(60)
+        {
+            return Ok(snapshot.data.clone());
+        }
         let first = tis.catalog_page(year, season, 1, 500).await?.courses;
         let mut rows = first.list;
         let mut pages = stream::iter(2..=first.pages)
@@ -45,7 +65,7 @@ impl CatalogCache {
         while let Some(page) = pages.try_next().await? {
             rows.extend(page.courses.list);
         }
-        let result = assemble(rows, &*self.table().await.read().await);
+        let result = assemble(rows, &*self.table().await.read().await, user);
         self.terms.insert(
             semester.to_owned(),
             result
@@ -54,7 +74,13 @@ impl CatalogCache {
                 .map(|c| (c.id.clone(), c.code.clone()))
                 .collect(),
         );
-        Ok(result)
+        let data = Arc::new(result);
+        *recent = Some(Snapshot {
+            semester: semester.into(),
+            fetched: Instant::now(),
+            data: data.clone(),
+        });
+        Ok(data)
     }
 
     async fn table(&self) -> &RwLock<Prerequisites> {
@@ -88,8 +114,16 @@ impl CatalogCache {
         }
         let tree = fetch_dependency_tree(tis, id, &code).await?;
         *last = Some(Instant::now());
-        if let Err(err) = table.write().await.update(code, tree.clone()).await {
+        if let Err(err) = table.write().await.update(code.clone(), tree.clone()).await {
             tracing::warn!(%err, "Failed to persist prerequisites");
+        }
+        // Keep the cached catalog usable across a series of prerequisite checks.
+        if let Some(snapshot) = self.recent.lock().await.as_mut() {
+            for course in &mut Arc::make_mut(&mut snapshot.data).courses {
+                if course.code == code {
+                    course.dependencies = Some(tree.clone());
+                }
+            }
         }
         Ok(Lookup::Ready(tree))
     }
@@ -101,7 +135,11 @@ struct Section {
     groups: Vec<(String, RawCourse)>,
 }
 
-fn assemble(rows: Vec<RawCourse>, deps: &Prerequisites) -> CatalogResponse {
+fn assemble(
+    rows: Vec<RawCourse>,
+    deps: &Prerequisites,
+    user: &UserInfoResponse,
+) -> CatalogResponse {
     let mut by_course = BTreeMap::<_, BTreeMap<String, Section>>::new();
     let mut omitted = 0;
     for row in rows {
@@ -171,6 +209,7 @@ fn assemble(rows: Vec<RawCourse>, deps: &Prerequisites) -> CatalogResponse {
                 teacher: base.teacher,
                 language: base.language,
                 department: base.department,
+                restricted: user.restricted(base.allowed.as_deref(), base.denied.as_deref()),
                 allowed: base.allowed,
                 denied: base.denied,
                 info: base.info.as_deref().and_then(parse_info),
@@ -208,7 +247,11 @@ mod tests {
             row("bad", ""),
             row("003A", ""),
         ];
-        let result = assemble(rows, &Prerequisites::default());
+        let result = assemble(
+            rows,
+            &Prerequisites::default(),
+            &UserInfoResponse::default(),
+        );
         assert_eq!(result.omitted, 2);
         let course = &result.courses[0];
         assert!(course.dependencies.is_none());
@@ -257,7 +300,11 @@ mod tests {
 
     #[test]
     fn published_terms_with_no_rows_remain_empty() {
-        let result = assemble(vec![], &Prerequisites::default());
+        let result = assemble(
+            vec![],
+            &Prerequisites::default(),
+            &UserInfoResponse::default(),
+        );
         assert!(result.courses.is_empty());
         assert_eq!(result.omitted, 0);
     }

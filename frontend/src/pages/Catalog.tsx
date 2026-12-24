@@ -1,7 +1,7 @@
 import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronDown, ChevronRight, Clock3, PanelRight, SlidersHorizontal, ThumbsDown } from 'lucide-react'
-import { enrollmentMethod, enrollmentNotice, passedCourseCodes } from '../academic'
+import { enrollmentMethod, enrollmentNotice } from '../academic'
 import { catalogQuery, gradesQuery, scheduleQuery } from '../api'
 import type { Course } from '../bindings/Course'
 import type { Schedule } from '../bindings/Schedule'
@@ -91,7 +91,7 @@ function CatalogTerm({ user, plan, edit, planning, setPlanning, ...term }: Props
   const useGrades = hidden.includes('completed') || hidden.includes('missing') ||
     !!openedCourse?.dependencies?.length || !!focusedCourse?.dependencies?.length
   const transcript = useQuery({ ...gradesQuery(user.level), enabled: useGrades })
-  const passed = useMemo(() => transcript.data && passedCourseCodes(transcript.data.grades), [transcript.data])
+  const passed = useMemo(() => transcript.data && new Set(transcript.data.passed), [transcript.data])
   const pinyin = useQuery({
     queryKey: ['pinyin'], staleTime: Infinity, enabled: searchTerms(keyword).some(t => /^[a-z]+$/.test(t)),
     queryFn: async () => (await import('../pinyin')).pinyinMatcher(),

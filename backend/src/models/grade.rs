@@ -89,6 +89,7 @@ pub struct YearGpa {
 #[derive(Debug, Serialize, TS)]
 #[ts(export, export_to = "../../frontend/src/bindings/GradesResponse.ts")]
 pub struct GradesResponse {
+    pub passed: Vec<String>,
     pub summary_available: bool,
     pub gpa: Option<f64>,
     pub ranking: Option<String>,

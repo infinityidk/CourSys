@@ -1,7 +1,7 @@
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, Check, ChevronDown, MessageSquareText, RotateCw } from 'lucide-react'
-import { capacity, enrollmentMethod, forbidden, prerequisiteStatus } from '../academic'
+import { capacity, enrollmentMethod, prerequisiteStatus } from '../academic'
 import { get, post } from '../api'
 import type { CatalogResponse } from '../bindings/CatalogResponse'
 import type { Class } from '../bindings/Class'
@@ -137,7 +137,7 @@ export default function CourseOptions({ course, onReview, target, user, semester
     return () => cancelAnimationFrame(frame)
   }, [target])
   const enabled = schedule && enrollmentMethod(schedule.methods)
-  function optionRow(section: Class, group: Group, restricted: boolean) {
+  function optionRow(section: Class, group: Group) {
     const option = cartOption(course, section, group)
     const { id, slots } = option
     const multi = group.seq !== '0'
@@ -150,7 +150,7 @@ export default function CourseOptions({ course, onReview, target, user, semester
     const times = multi ? group.slots : section.slots
     const label = groupLabel(section.seq, group.seq)
     const disliked = marked(index, course.code, section.teacher, group.teacher)
-    const warning = [disliked && '此班组已标记为不想选', same && '已选本课 ' + groupLabel(same.class, same.group), restricted && '不符合选课限制', conflict,
+    const warning = [disliked && '此班组已标记为不想选', same && '已选本课 ' + groupLabel(same.class, same.group), section.restricted && '不符合选课限制', conflict,
       capacity(group.counts,user.level).full && '班组已满',
       prerequisiteStatus(course.dependencies, passed) === 'missing' && '缺少先修课程'].filter(Boolean).join('，')
     return <div key={id} data-target={target === id || undefined} className={'class-row' + (multi ? ' practice' : '')}>
@@ -184,17 +184,16 @@ export default function CourseOptions({ course, onReview, target, user, semester
       <Prerequisites course={course} semester={semester} passed={passed} />
     </div>
     {course.classes.map(section => {
-      const restricted = forbidden(section.allowed, section.denied, user)
       const multi = section.groups.some(g => g.seq !== '0')
       const options = section.groups.map(g => cartOption(course, section, g))
       return <div className="teaching-class" key={section.seq}>
-        {restricted && <span className="badge warning">不符合选课限制</span>}
+        {section.restricted && <span className="badge warning">不符合选课限制</span>}
         {multi && <div className="class-row main-class">
           <div><strong>{section.seq} 班</strong><Teacher course={course} teacher={section.teacher} /></div>
           <div><MeetingTimes slots={section.slots} /><SectionInfo section={section} /></div>
           {options.length > 1 && <PlanToggle scope="section" label={section.seq} options={options} actions={actions} />}
         </div>}
-        {section.groups.map(g => optionRow(section, g, restricted))}
+        {section.groups.map(g => optionRow(section, g))}
       </div>
     })}
     {reading && <Suspense><Syllabus course={course} close={() => setReading(false)} /></Suspense>}

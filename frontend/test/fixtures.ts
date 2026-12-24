@@ -17,7 +17,7 @@ function course(code: string, name: string, credits: string, ...slots: Slot[]): 
     code, id: code, name, credits, era: '2', category: '专业基础课', nature: '必修',
     department: '计算机系', dependencies: null,
     classes: [{
-      seq: '01', slots, department: '计算机系', teacher: null, allowed: null, denied: null,
+      seq: '01', slots, department: '计算机系', teacher: null, restricted: false, allowed: null, denied: null,
       language: null, info: null, note: null,
       groups: [{ id: code + '-1', seq: '0', slots: [], teacher: null, counts }],
     }],

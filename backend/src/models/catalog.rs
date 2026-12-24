@@ -130,6 +130,7 @@ pub struct Group {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../frontend/src/bindings/Class.ts")]
 pub struct Class {
+    pub restricted: Option<bool>,
     pub department: String,
     pub seq: String,
     pub teacher: Option<String>,
@@ -163,7 +164,7 @@ pub struct Course {
     pub id: String,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Clone, Serialize, TS)]
 #[ts(export, export_to = "../../frontend/src/bindings/CatalogResponse.ts")]
 pub struct CatalogResponse {
     pub courses: Vec<Course>,

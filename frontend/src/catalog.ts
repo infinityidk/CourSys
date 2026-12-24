@@ -1,7 +1,7 @@
 import type { Course } from './bindings/Course'
 import type { UserInfoResponse } from './bindings/UserInfoResponse'
 import { marked, type Marks } from './marks.ts'
-import { capacity, forbidden, prerequisiteStatus } from './academic.ts'
+import { capacity, prerequisiteStatus } from './academic.ts'
 import { createMask, hasConflict } from './utils/bitwise.ts'
 import { DAYS, formatCredits, formatEra } from './utils/format.ts'
 
@@ -86,7 +86,7 @@ export function filterCatalog(courses: Course[], search: string, filters: Filter
     const classes: Course['classes'] = []
     for (const s of c.classes) {
       if (!include('department', s.department)) continue
-      if (hide.has('denied') && forbidden(s.allowed, s.denied, user)) continue
+      if (hide.has('denied') && s.restricted) continue
       const groupTerms = rest.filter(t => !matches(t, s.teacher) && !matches(t, s.note))
       const groups = s.groups.filter(g => {
         if (!groupTerms.every(t => matches(t, g.teacher))) return false

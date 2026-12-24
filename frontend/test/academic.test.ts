@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  capacity, coinValid, enrollmentMethod, forbidden, numeric, passedCourseCodes,
+  capacity, coinValid, enrollmentMethod, numeric,
   prerequisiteStatus, scheduleTotals,
 } from '../src/academic.ts'
 import { courses, exampleSchedule } from './fixtures.ts'
 
-const user = { level: '1', grade: '2024', department: '数学系', major: '数学与应用数学' }
 const counts = courses[0].classes[0].groups[0].counts
 
 test('capacity uses the counted headcount even when actual enrollment exceeds the cap', () => {
@@ -38,19 +37,8 @@ test('auto selection prefers open general channels independently of order', () =
   assert.equal(enrollmentMethod([]), undefined)
 })
 
-test('restrictions join fields with AND and groups with OR while retaining uncertain matches', () => {
-  assert.equal(forbidden('年级:2026;学院:数学系;,年级:2024;专业:数学与应用数学;',null,user),false)
-  assert.equal(forbidden('年级:2026;学院:数学系;，层次：硕士；',null,user),true)
-  assert.equal(forbidden(null,'年级:2024;学院:数学系;',user),true)
-  assert.equal(forbidden(null,'年级:2024;学院:未知院系;',user),false)
-  assert.equal(forbidden('年级:2024;书院:测试书院;',null,user),false)
-  assert.equal(forbidden('专业:计算机;',null,{ ...user, major: null }),false)
-  assert.equal(forbidden('层次:博士;',null,{ ...user, level: '2' }),false)
-})
-
 test('unverified prerequisites, absent grades and disjunctive clauses are not interchangeable', () => {
-  const passed = passedCourseCodes(['A','P','F','不及格',null,'通过','NP'].map((grade,i) => ({code:'CS'+i,grade})))
-  assert.deepEqual([...passed],['CS0','CS1','CS5'])
+  const passed = new Set(['CS0','CS1','CS5'])
   const deps = [[{code:'CS0',name:'A'},{code:'CS2',name:'B'}],[{code:'CS1',name:'C'}]]
   assert.equal(prerequisiteStatus(deps,passed),'met')
   assert.equal(prerequisiteStatus(deps,new Set(['CS2'])),'missing')

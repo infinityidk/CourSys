@@ -1,5 +1,7 @@
 use crate::services::catalog_service::CatalogCache;
-use crate::utils::tis::TisClient;
+use crate::{
+    models::user::UserInfoResponse, services::academic::fetch_user_info, utils::tis::TisClient,
+};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -9,6 +11,7 @@ use uuid::Uuid;
 pub const SESSION_TTL: Duration = Duration::from_hours(8);
 
 pub struct Session {
+    profile: tokio::sync::OnceCell<UserInfoResponse>,
     pub tis: TisClient,
     pub account: String,
     pub marks: tokio::sync::Mutex<()>,
@@ -25,6 +28,14 @@ struct Active {
 // A desktop window owns at most one session. Replacing it also replaces the caches.
 #[derive(Clone, Default)]
 pub struct AppState(Arc<Mutex<Option<Active>>>);
+
+impl Session {
+    pub async fn profile(&self) -> anyhow::Result<&UserInfoResponse> {
+        self.profile
+            .get_or_try_init(|| fetch_user_info(&self.tis))
+            .await
+    }
+}
 
 impl AppState {
     fn active(&self) -> std::sync::MutexGuard<'_, Option<Active>> {
@@ -44,6 +55,7 @@ impl AppState {
     pub fn sign_in(&self, client: reqwest::Client, account: String) -> String {
         let token = Uuid::new_v4().to_string();
         let session = Arc::new(Session {
+            profile: Default::default(),
             tis: TisClient::new(client),
             account,
             marks: tokio::sync::Mutex::default(),

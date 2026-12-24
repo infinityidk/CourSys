@@ -2,4 +2,4 @@
 import type { GradeResponse } from "./GradeResponse";
 import type { YearGpa } from "./YearGpa";
 
-export type GradesResponse = { summary_available: boolean, gpa: number | null, ranking: string | null, years: Array<YearGpa>, grades: Array<GradeResponse>, };
+export type GradesResponse = { passed: Array<string>, summary_available: boolean, gpa: number | null, ranking: string | null, years: Array<YearGpa>, grades: Array<GradeResponse>, };
