@@ -2,6 +2,8 @@
 
 A lightweight desktop client for TIS.
 
+Supports Linux (x86_64), Windows (x86_64) and macOS (Intel and Apple Silicon).
+
 ## Features
 
 * **Timetable** — Weekly and semester views, course list and PNG export
