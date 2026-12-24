@@ -6,7 +6,7 @@ import { createMask, hasConflict } from './utils/bitwise.ts'
 import { isOptionImpossible, type SolverResult } from './utils/solver.ts'
 import { DAYS, formatCredits, formatEra } from './utils/format.ts'
 
-export const hideOptions = {
+const hideOptions = {
   full: '已满班组', denied: '不符合选课限制', selected: '与已选课程冲突',
   marked: '不想选', conflict: '与排课方案冲突', completed: '已修课程', missing: '未满足先修要求',
 }
@@ -16,7 +16,7 @@ export const facets = {
 }
 export type Facet = keyof typeof facets
 export type Filters = Partial<Record<Facet, string[]>>
-export const periods = [[1,2],[3,4],[5,6],[7,8],[9,10],[11,11]]
+const periods = [[1,2],[3,4],[5,6],[7,8],[9,10],[11,11]]
 
 export function facetLabel(key: Facet, id: string) {
   if (key === 'era') return formatEra(id)

@@ -1,6 +1,6 @@
 import { unzipSync } from 'fflate'
 
-export type Format = 'pdf' | 'doc' | 'docx' | 'bin'
+type Format = 'pdf' | 'doc' | 'docx' | 'bin'
 
 const ole = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
 
