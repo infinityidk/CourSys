@@ -9,9 +9,14 @@
 .time-status { color: var(--muted); gap: 6px; }
 .time-status.good-text { color: var(--good); }
 .selection-workspace { display: flex; gap: clamp(14px,1.6vw,26px); min-height: 0; flex: 1; }
+.course-area { flex: 1; min-width: 0; container-type: inline-size; }
 .course-list {
-  flex: 1; min-width: 0; container-type: inline-size; overflow: auto;
+  height: 100%; overflow: hidden auto;
   overscroll-behavior: contain; scroll-padding-top: 39px;
+}
+/* The most compact grid needs 440px plus room for a vertical scrollbar. */
+@container (max-width: 460px) {
+  .course-list { overflow-x: auto; }
 }
 .course-grid {
   display: grid; align-items: center;
@@ -38,7 +43,7 @@
 .course-name strong { overflow-wrap: anywhere; font-size: 15px; font-weight: 500; }
 .course-code { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .course-name .enrolled-check svg { color: var(--good); width: 15px; vertical-align: middle; margin-left: 6px; }
-.more-courses { width: 100%; padding: 16px; }
+.more-courses { width: 100%; padding: 16px; overflow: clip; }
 .course-expand:hover .course-name strong, .opened .course-name strong { color: var(--primary); }
 .opened .course-name strong { font-weight: 600; }
 .teacher { min-width: 0; display: flex; align-items: center; color: var(--muted); }
@@ -87,7 +92,7 @@
 .section-info summary { font-size: 12px; }
 .section-info .facts { gap: 6px; }
 .section-info .facts > div { gap: 10px; }
-.section-info dd { text-align: left; }
+.section-info dd { text-align: left; overflow-wrap: anywhere; }
 .seats-short { display: grid; gap: 4px; font-size: 13px; padding: 6px 8px; border-radius: 7px; }
 .seats-short:hover { background: var(--inset); }
 .seats-short .bar { width: 100%; }

@@ -155,64 +155,66 @@ function CatalogTerm({ user, plan, edit, planning, setPlanning, ...term }: Props
         active > 0 && <ActiveFilters filters={filters} update={apply} />}
     </div>
     <div className="selection-workspace">
-      <div className="course-list" ref={list}>
-        {found.length > 0 && <div className="course-grid course-head">
-          <span className="course-name"><span>课程号</span><span>课程名称 <small>{found.length}</small></span></span>
-          <span>教师</span>
-          <span className="meeting-days">{DAYS.map((day,i) =>
-            <button key={day} aria-label={'筛选' + day} title={'筛选' + day + '有课的班组'}
-              aria-pressed={filters.day?.includes(String(i+1)) ?? false}
-              onClick={() => apply(toggleFilter(filters,'day',String(i+1)))}>{day}</button>)}</span>
-          <span>学分</span><span>班组</span><span>排课</span>
-        </div>}
-        <div className="stack">
-          {marks.error && <ErrorNotice error={marks.error} retry={marks.retry} />}
-          {catalog.isPending && <Loading label="正在获取全校课表" />}
-          {catalog.isError && <ErrorNotice error={catalog.error} retry={catalog.refetch} />}
-          {schedule.isError && <ErrorNotice error={schedule.error} retry={schedule.refetch} />}
-          {useGrades && transcript.isError && <ErrorNotice error={transcript.error} retry={transcript.refetch} />}
-          {pinyin.isError && <ErrorNotice error={pinyin.error} retry={pinyin.refetch} />}
-          {checkPlan && !planning && solver.error && <ErrorNotice error={solver.error} />}
-          {!!catalog.data?.omitted && <span className="muted">{catalog.data.omitted} 条教学班记录无法识别</span>}
-          {!!unchecked && <span className="muted">{unchecked} 门先修待核对</span>}
-          {checkPlan && solver.pending && <span className="muted">计算排课中</span>}
-          {checkPlan && solver.result && !result && <span className="muted">仅隐藏已确认冲突的班组</span>}
-          {catalog.data && !found.length && <div className="panel">
-            {courses.length ? <Empty title="没有匹配的课程">
-              <button className="link" onClick={() => { setSearch(''); apply({}) }}>清除搜索和筛选</button>
-            </Empty> : <Empty title="本学期暂无开课记录" />}
+      <div className="course-area">
+        <div className="course-list" ref={list}>
+          {found.length > 0 && <div className="course-grid course-head">
+            <span className="course-name"><span>课程号</span><span>课程名称 <small>{found.length}</small></span></span>
+            <span>教师</span>
+            <span className="meeting-days">{DAYS.map((day,i) =>
+              <button key={day} aria-label={'筛选' + day} title={'筛选' + day + '有课的班组'}
+                aria-pressed={filters.day?.includes(String(i+1)) ?? false}
+                onClick={() => apply(toggleFilter(filters,'day',String(i+1)))}>{day}</button>)}</span>
+            <span>学分</span><span>班组</span><span>排课</span>
           </div>}
-          {found.length > 0 && <div className="panel course-rows">
-            {found.slice(0, limit).map(c => {
-              const opened = openedCourse?.id === c.id
-              const teachers = teachersOf(c)
-              const skipped = teachers.filter(name => marked(marks.index, c.code, name))
-              const badge = skipped.length > 0 && <ThumbsDown aria-label={'不想选 ' + skipped.join('、')} />
-              const available = c.classes.flatMap(s => s.groups.map(g => cartOption(c, s, g)))
-              const enrolled = schedule.data?.courses.some(row => row.code === c.code)
-              return <article key={c.id} className={opened ? 'course opened' : 'course'}>
-                <div className="course-grid course-summary">
-                  <button className="course-expand" aria-expanded={opened} aria-label={c.name + ' ' + c.code}
-                    onClick={() => setOpenedId(opened ? undefined : c.id)}>
-                    <span className="course-name">
-                      <ChevronRight /><span className="course-code">{c.code}{badge}</span>
-                      <span><strong>{c.name}</strong>{enrolled && <span className="enrolled-check" title="已选" aria-label="已选"><Check /></span>}</span>
-                    </span>
-                    <span className="teacher" title={teachers.map(t => skipped.includes(t) ? t + '（不想选）' : t).join('、')}>
-                      <span>{teachers.slice(0,2).map((t,i) => <span key={t}>{i > 0 && '、'}<span className={skipped.includes(t) ? 'marked-name' : undefined}>{t}</span></span>)}
-                        {teachers.length > 2 ? ' 等' : !teachers.length && '待定'}</span>
-                      {badge}
-                    </span>
-                    <MeetingDays course={c} />
-                    <span>{formatCredits(c.credits)}</span><span>{available.length}</span>
-                  </button>
-                  <PlanToggle scope="course" label={c.name} options={available} actions={actions} />
-                </div>
-                {opened && <CourseOptions course={c} {...details} />}
-              </article>
-            })}
-            {found.length > limit && <button className="link more-courses" onClick={() => setLimit(limit + 40)}>更多课程<ChevronDown /></button>}
-          </div>}
+          <div className="stack">
+            {marks.error && <ErrorNotice error={marks.error} retry={marks.retry} />}
+            {catalog.isPending && <Loading label="正在获取全校课表" />}
+            {catalog.isError && <ErrorNotice error={catalog.error} retry={catalog.refetch} />}
+            {schedule.isError && <ErrorNotice error={schedule.error} retry={schedule.refetch} />}
+            {useGrades && transcript.isError && <ErrorNotice error={transcript.error} retry={transcript.refetch} />}
+            {pinyin.isError && <ErrorNotice error={pinyin.error} retry={pinyin.refetch} />}
+            {checkPlan && !planning && solver.error && <ErrorNotice error={solver.error} />}
+            {!!catalog.data?.omitted && <span className="muted">{catalog.data.omitted} 条教学班记录无法识别</span>}
+            {!!unchecked && <span className="muted">{unchecked} 门先修待核对</span>}
+            {checkPlan && solver.pending && <span className="muted">计算排课中</span>}
+            {checkPlan && solver.result && !result && <span className="muted">仅隐藏已确认冲突的班组</span>}
+            {catalog.data && !found.length && <div className="panel">
+              {courses.length ? <Empty title="没有匹配的课程">
+                <button className="link" onClick={() => { setSearch(''); apply({}) }}>清除搜索和筛选</button>
+              </Empty> : <Empty title="本学期暂无开课记录" />}
+            </div>}
+            {found.length > 0 && <div className="panel course-rows">
+              {found.slice(0, limit).map(c => {
+                const opened = openedCourse?.id === c.id
+                const teachers = teachersOf(c)
+                const skipped = teachers.filter(name => marked(marks.index, c.code, name))
+                const badge = skipped.length > 0 && <ThumbsDown aria-label={'不想选 ' + skipped.join('、')} />
+                const available = c.classes.flatMap(s => s.groups.map(g => cartOption(c, s, g)))
+                const enrolled = schedule.data?.courses.some(row => row.code === c.code)
+                return <article key={c.id} className={opened ? 'course opened' : 'course'}>
+                  <div className="course-grid course-summary">
+                    <button className="course-expand" aria-expanded={opened} aria-label={c.name + ' ' + c.code}
+                      onClick={() => setOpenedId(opened ? undefined : c.id)}>
+                      <span className="course-name">
+                        <ChevronRight /><span className="course-code">{c.code}{badge}</span>
+                        <span><strong>{c.name}</strong>{enrolled && <span className="enrolled-check" title="已选" aria-label="已选"><Check /></span>}</span>
+                      </span>
+                      <span className="teacher" title={teachers.map(t => skipped.includes(t) ? t + '（不想选）' : t).join('、')}>
+                        <span>{teachers.slice(0,2).map((t,i) => <span key={t}>{i > 0 && '、'}<span className={skipped.includes(t) ? 'marked-name' : undefined}>{t}</span></span>)}
+                          {teachers.length > 2 ? ' 等' : !teachers.length && '待定'}</span>
+                        {badge}
+                      </span>
+                      <MeetingDays course={c} />
+                      <span>{formatCredits(c.credits)}</span><span>{available.length}</span>
+                    </button>
+                    <PlanToggle scope="course" label={c.name} options={available} actions={actions} />
+                  </div>
+                  {opened && <CourseOptions course={c} {...details} />}
+                </article>
+              })}
+              {found.length > limit && <button className="link more-courses" onClick={() => setLimit(limit + 40)}>更多课程<ChevronDown /></button>}
+            </div>}
+          </div>
         </div>
       </div>
       {planning && <Planner semester={semester} plan={plan} edit={edit} open={setFocus}
